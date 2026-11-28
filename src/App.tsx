@@ -13,21 +13,20 @@ import { QuestionListModal } from './components/QuestionPaperGenerator/QuestionL
 import { OMRSettingsPanel } from './components/OMRSheetGenerator/OMRSettingsPanel';
 import { OMRPreview } from './components/OMRSheetGenerator/OMRPreview';
 import { HomeDashboard } from './components/HomeDashboard/HomeDashboard';
-import { APKDashboard } from './components/APKBuilder/APKDashboard';
-import { APKInstallModal } from './components/APKBuilder/APKInstallModal';
 import { DocumentPaper } from './components/QuestionPaperGenerator/DocumentPaper';
 import { AIQuestionCreator } from './components/AIQuestionGenerator/AIQuestionCreator';
+import { SettingsPanel, type ThemeMode } from './components/Settings/SettingsPanel';
 import { SplashScreen } from './components/SplashScreen';
-import { TopInstallBanner } from './components/TopInstallBanner';
 import { Question, ParseWarning, PaperSettings, OMRSettings } from './types';
 import { SAMPLE_TESTS, SampleTest } from './utils/sampleData';
 import { parseMCQText } from './utils/txtParser';
-import { ArrowRight, BookOpen, FileCheck2, FileText, Sparkles, Smartphone, Download, Home } from 'lucide-react';
+import { ArrowRight, BookOpen, FileCheck2, FileText, Sparkles, Settings } from 'lucide-react';
 
 const STORAGE_KEY_PAPER_SETTINGS = 'esc_paper_settings_v1';
 const STORAGE_KEY_OMR_SETTINGS = 'esc_omr_settings_v1';
 const STORAGE_KEY_QUESTIONS = 'esc_questions_v1';
 const STORAGE_KEY_WELCOMED = 'esc_has_welcomed_v1';
+const STORAGE_KEY_THEME = 'esc_theme_v1';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
@@ -35,7 +34,22 @@ export default function App() {
   const [isQuestionEditorOpen, setIsQuestionEditorOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
   const [isManualSplashPreview, setIsManualSplashPreview] = useState(false);
-  const [isAPKInstallModalOpen, setIsAPKInstallModalOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEY_THEME) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
 
   // Question Paper State
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -183,10 +197,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/90 text-slate-900 flex flex-col font-sans pb-16 sm:pb-0 overflow-x-hidden">
-      {/* Chrome Android Native Top Install Banner ("page ke upar Install dia rhata hai") */}
-      <TopInstallBanner />
-
+    <div className="min-h-screen bg-slate-100/90 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans pb-16 sm:pb-0 overflow-x-hidden transition-colors">
       {/* Top Header */}
       <Header
         activeTab={activeTab}
@@ -196,7 +207,6 @@ export default function App() {
           setIsManualSplashPreview(true);
           setShowSplash(true);
         }}
-        onOpenInstallModal={() => setIsAPKInstallModalOpen(true)}
       />
 
       {/* Main Content Area */}
@@ -215,7 +225,7 @@ export default function App() {
                 {activeTab === 'paper' && 'MCQ QUESTION PAPER GENERATOR'}
                 {activeTab === 'document' && 'TXT QUESTION PAPER GENERATOR'}
                 {activeTab === 'omr' && 'OMR ANSWER SHEET GENERATOR'}
-                {activeTab === 'apk' && 'BUILD APK & OFFLINE APP EXPORT'}
+                {activeTab === 'settings' && 'APP SETTINGS & THEME'}
               </span>
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
@@ -224,7 +234,7 @@ export default function App() {
               {activeTab === 'paper' && 'Upload TXT with MCQs, select 25 or 50 questions per page, preview live, and download authentic A4 PDF.'}
               {activeTab === 'document' && 'Upload or paste a complete TXT question paper and download it as a multi-page A4 PDF.'}
               {activeTab === 'omr' && 'Select question range (1-50, 1-100, 1-150, 1-200, 1-250), candidate fields, and download printable A4 OMR.'}
-              {activeTab === 'apk' && 'Download single-file HTML app, install WebAPK on Android, or export Capacitor project for Google Play.'}
+              {activeTab === 'settings' && 'Switch between Dark Mode and Light Mode and check Gemini AI service status.'}
             </p>
           </div>
 
@@ -289,16 +299,13 @@ export default function App() {
               </button>
             )}
 
-            {activeTab !== 'apk' && (
+            {activeTab !== 'settings' && (
               <button
-                onClick={() => {
-                  setActiveTab('apk');
-                  setIsAPKInstallModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-200 transition-colors cursor-pointer"
+                onClick={() => setActiveTab('settings')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-colors cursor-pointer"
               >
-                <Smartphone className="w-4 h-4 text-emerald-600" />
-                <span>Build APK</span>
+                <Settings className="w-4 h-4 text-slate-700" />
+                <span>Settings</span>
               </button>
             )}
           </div>
@@ -313,7 +320,6 @@ export default function App() {
             omrSettings={omrSettings}
             onLoadSample={handleLoadSample}
             onOpenQuestionEditor={() => setIsQuestionEditorOpen(true)}
-            onOpenInstallModal={() => setIsAPKInstallModalOpen(true)}
           />
         )}
 
@@ -389,25 +395,18 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: BUILD APK / DOWNLOAD APK (DEDICATED SECTION) */}
-        {activeTab === 'apk' && (
-          <div className="space-y-6">
-            <APKDashboard
-              onOpenSplash={() => {
-                setIsManualSplashPreview(true);
-                setShowSplash(true);
-              }}
-            />
-          </div>
+        {/* TAB 4: SETTINGS & THEME */}
+        {activeTab === 'settings' && (
+          <SettingsPanel theme={theme} onThemeChange={setTheme} />
         )}
       </main>
 
-      {/* Android Mobile Bottom Navigation Bar (MCQ Home, MCQ, Paper, OMR, APK) */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 py-2 px-2 flex justify-around items-center z-40 md:hidden shadow-lg no-print">
+      {/* Mobile Bottom Navigation Bar (Home, AI, MCQ, Paper, OMR, Settings) */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 py-2 px-2 flex justify-around items-center z-40 md:hidden shadow-lg no-print">
         <button
           onClick={() => setActiveTab('home')}
           className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-            activeTab === 'home' ? 'text-blue-950 font-black' : 'text-slate-500'
+            activeTab === 'home' ? 'text-blue-950 dark:text-white font-black' : 'text-slate-500'
           }`}
         >
           <span className="text-base leading-none">🏠</span>
@@ -416,7 +415,7 @@ export default function App() {
         <button
           onClick={() => setActiveTab('ai')}
           className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-            activeTab === 'ai' ? 'text-amber-600 font-black' : 'text-slate-500'
+            activeTab === 'ai' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-slate-500'
           }`}
         >
           <Sparkles className="w-4 h-4" />
@@ -425,7 +424,7 @@ export default function App() {
         <button
           onClick={() => setActiveTab('paper')}
           className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-            activeTab === 'paper' ? 'text-blue-900 font-black' : 'text-slate-500'
+            activeTab === 'paper' ? 'text-blue-900 dark:text-blue-400 font-black' : 'text-slate-500'
           }`}
         >
           <BookOpen className="w-4 h-4" />
@@ -433,7 +432,7 @@ export default function App() {
         </button>
         <button
           onClick={() => setActiveTab('document')}
-          className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${activeTab === 'document' ? 'text-indigo-700 font-black' : 'text-slate-500'}`}
+          className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${activeTab === 'document' ? 'text-indigo-700 dark:text-indigo-400 font-black' : 'text-slate-500'}`}
         >
           <FileText className="w-4 h-4" />
           <span>Paper</span>
@@ -441,23 +440,20 @@ export default function App() {
         <button
           onClick={() => setActiveTab('omr')}
           className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-            activeTab === 'omr' ? 'text-red-600 font-black' : 'text-slate-500'
+            activeTab === 'omr' ? 'text-red-600 dark:text-red-400 font-black' : 'text-slate-500'
           }`}
         >
           <FileCheck2 className="w-4 h-4" />
           <span>OMR</span>
         </button>
         <button
-          onClick={() => {
-            setActiveTab('apk');
-            setIsAPKInstallModalOpen(true);
-          }}
+          onClick={() => setActiveTab('settings')}
           className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
-            activeTab === 'apk' ? 'text-emerald-700 font-black' : 'text-slate-500'
+            activeTab === 'settings' ? 'text-slate-950 dark:text-amber-400 font-black' : 'text-slate-500'
           }`}
         >
-          <Smartphone className="w-4 h-4" />
-          <span>Install APK</span>
+          <Settings className="w-4 h-4" />
+          <span>Settings</span>
         </button>
       </nav>
 
@@ -508,12 +504,6 @@ export default function App() {
           isManualPreview={isManualSplashPreview}
         />
       )}
-
-      {/* Clean Full-Screen APK Installation Modal */}
-      <APKInstallModal
-        isOpen={isAPKInstallModalOpen}
-        onClose={() => setIsAPKInstallModalOpen(false)}
-      />
     </div>
   );
 }

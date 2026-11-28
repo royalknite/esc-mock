@@ -4,7 +4,7 @@ import { GraduationCap, BookOpen, FileCheck2, CheckCircle2, Sparkles, X, ArrowRi
 interface WelcomeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectTab: (tab: 'paper' | 'omr' | 'apk') => void;
+  onSelectTab: (tab: 'ai' | 'paper' | 'omr') => void;
 }
 
 export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onSelectTab }) => {
@@ -29,7 +29,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onS
             </div>
             <div>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-600/90 text-white text-xs font-bold tracking-wider uppercase mb-1">
-                Official PDF &amp; APK Suite
+                Official A4 PDF Suite
               </div>
               <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white font-sans">
                 ENGLISH STUDY CENTRE
@@ -47,10 +47,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onS
         <div className="p-6 sm:p-8 space-y-6">
           <div className="text-center sm:text-left">
             <h3 className="text-lg font-bold text-slate-900">
-              Question Paper &amp; OMR Sheet PDF Generator + Mobile APK
+              AI Question Creator, Question Paper &amp; OMR Sheet PDF Generator
             </h3>
             <p className="text-slate-600 text-sm mt-1 leading-relaxed">
-              Generate print-ready, authentic A4 Question Papers and OMR Answer Sheets with full Hindi Devanagari and English Unicode support. Also export as an offline single-file app or genuine Android APK!
+              Generate MCQs with AI, create print-ready A4 Question Papers with full Hindi Devanagari &amp; LaTeX math formula rendering, and export OMR Answer Sheets.
             </p>
           </div>
 
@@ -106,28 +106,28 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onS
               </div>
             </div>
 
-            {/* APK & Offline Card */}
+            {/* AI Question Creator Card */}
             <div
               onClick={() => {
-                onSelectTab('apk');
+                onSelectTab('ai');
                 onClose();
               }}
-              className="group p-4 rounded-xl border-2 border-emerald-300 hover:border-emerald-600 bg-emerald-50/40 hover:bg-emerald-50 transition-all cursor-pointer flex flex-col justify-between"
+              className="group p-4 rounded-xl border-2 border-amber-300 hover:border-amber-500 bg-amber-50/40 hover:bg-amber-50 transition-all cursor-pointer flex flex-col justify-between"
             >
               <div>
-                <div className="w-9 h-9 rounded-lg bg-emerald-700 text-white flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform text-sm">
-                  📱
+                <div className="w-9 h-9 rounded-lg bg-amber-500 text-blue-950 flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <h4 className="font-bold text-emerald-950 text-sm mb-1 flex items-center justify-between">
-                  <span>Build APK / Offline</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-emerald-600 group-hover:translate-x-1 transition-transform" />
+                <h4 className="font-bold text-slate-950 text-sm mb-1 flex items-center justify-between">
+                  <span>AI Question Creator</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 group-hover:translate-x-1 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-slate-600 leading-snug mb-3">
-                  Download single-file HTML app, install WebAPK on Android, or export Capacitor APK project.
+                  Create or extract MCQs from any prompt or notes into TXT and load straight into MCQ Paper.
                 </p>
               </div>
-              <div className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-1 rounded border border-emerald-200 text-center">
-                Capacitor &amp; WebAPK
+              <div className="text-[10px] font-bold text-amber-900 bg-white px-2 py-1 rounded border border-amber-200 text-center">
+                Gemini AI + LaTeX
               </div>
             </div>
           </div>

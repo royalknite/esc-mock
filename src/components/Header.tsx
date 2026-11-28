@@ -1,17 +1,16 @@
 import React from 'react';
-import { BookOpen, FileCheck2, FileText, HelpCircle, Phone, MapPin, Sparkles } from 'lucide-react';
+import { BookOpen, FileCheck2, FileText, HelpCircle, Phone, MapPin, Sparkles, Settings } from 'lucide-react';
 
-export type AppTab = 'home' | 'ai' | 'paper' | 'document' | 'omr' | 'apk';
+export type AppTab = 'home' | 'ai' | 'paper' | 'document' | 'omr' | 'settings';
 
 interface HeaderProps {
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   onOpenWelcome: () => void;
   onOpenSplash?: () => void;
-  onOpenInstallModal?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenWelcome, onOpenSplash, onOpenInstallModal }) => {
+export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenWelcome, onOpenSplash }) => {
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs no-print">
       {/* Top micro info strip */}
@@ -67,13 +66,13 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenW
                 ENGLISH STUDY CENTRE
               </h1>
               <span className="bg-red-100 text-red-800 text-[11px] font-bold px-2 py-0.5 rounded border border-red-200">
-                A4 PDF &amp; APK
+                A4 PDF
               </span>
             </div>
             <p className="text-sm font-semibold text-red-600 tracking-wide flex items-center gap-1.5">
               <span>Dir. Deepak Sir</span>
               <span className="text-slate-300">•</span>
-              <span className="text-slate-500 font-normal text-xs">Question Paper, OMR &amp; Mobile App</span>
+              <span className="text-slate-500 font-normal text-xs">AI Questions, Paper &amp; OMR PDF</span>
             </p>
           </div>
         </div>
@@ -134,21 +133,15 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenW
             <span>OMR Sheet</span>
           </button>
           <button
-            onClick={() => {
-              setActiveTab('apk');
-              if (onOpenInstallModal) onOpenInstallModal();
-            }}
-            className={`flex-1 md:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'apk'
-                ? 'bg-emerald-700 text-white shadow-sm ring-1 ring-emerald-800'
-                : 'text-emerald-800 hover:bg-emerald-50'
+            onClick={() => setActiveTab('settings')}
+            className={`shrink-0 flex items-center justify-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'settings'
+                ? 'bg-slate-900 text-white shadow-sm ring-1 ring-slate-950'
+                : 'text-slate-700 hover:bg-slate-200/70'
             }`}
           >
-            <span className="text-sm">📱</span>
-            <span>Build APK</span>
-            <span className="text-[10px] bg-amber-400 text-blue-950 px-1.5 py-0.2 rounded font-black">
-              INSTALL
-            </span>
+            <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>Settings</span>
           </button>
         </div>
       </div>

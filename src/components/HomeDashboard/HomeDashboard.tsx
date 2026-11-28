@@ -14,7 +14,8 @@ import {
   HelpCircle,
   Upload,
   ListOrdered,
-  FileText
+  FileText,
+  Settings,
 } from 'lucide-react';
 import { Question, PaperSettings, OMRSettings } from '../../types';
 import { SAMPLE_TESTS, SampleTest } from '../../utils/sampleData';
@@ -27,7 +28,6 @@ interface HomeDashboardProps {
   omrSettings: OMRSettings;
   onLoadSample: (sample: SampleTest) => void;
   onOpenQuestionEditor: () => void;
-  onOpenInstallModal?: () => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -37,7 +37,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   omrSettings,
   onLoadSample,
   onOpenQuestionEditor,
-  onOpenInstallModal,
 }) => {
   return (
     <div className="space-y-6">
@@ -97,14 +96,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <span>OMR Sheet</span>
             </button>
             <button
-              onClick={() => {
-                if (onOpenInstallModal) onOpenInstallModal();
-                else onNavigate('apk');
-              }}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
+              onClick={() => onNavigate('settings')}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer border border-white/15"
             >
-              <Smartphone className="w-4 h-4 text-amber-300" />
-              <span>Build / Download APK</span>
+              <Settings className="w-4 h-4 text-amber-300" />
+              <span>Settings</span>
             </button>
           </div>
         </div>
@@ -274,50 +270,47 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 
-        {/* Card 3: Build APK / Download Mobile App */}
-        <div className="bg-white rounded-2xl border-2 border-emerald-200 hover:border-emerald-600 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group">
+        {/* Card 3: App Settings & Theme */}
+        <div className="bg-white rounded-2xl border-2 border-slate-200 hover:border-slate-500 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group">
           <div>
             <div className="flex items-center justify-between mb-3">
-              <div className="w-12 h-12 rounded-xl bg-emerald-700 text-white flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Smartphone className="w-6 h-6 text-white" />
+              <div className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Settings className="w-6 h-6 text-amber-300" />
               </div>
-              <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                APK &amp; Offline App
+              <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
+                Theme &amp; AI
               </span>
             </div>
-            <h3 className="text-base font-black text-emerald-950 mb-1">
-              Build APK / Download APK
+            <h3 className="text-base font-black text-slate-950 mb-1">
+              App Settings
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed mb-3">
-              Download the complete application as an installable file for your Android phone. Run 100% offline or export the Android Capacitor APK project.
+              Switch between <strong>Dark Mode</strong> and <strong>Light Mode</strong>, and check the Gemini AI Question service status.
             </p>
 
             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200 mb-3 space-y-1 text-[11px] text-slate-700">
               <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Android WebAPK:</span>
-                <span className="font-bold text-emerald-700">Direct 1-Tap Install</span>
+                <span className="font-semibold text-slate-500">Display Theme:</span>
+                <span className="font-bold text-slate-900">Light / Dark Mode</span>
               </div>
               <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Single-File App:</span>
-                <span className="font-bold text-blue-900">Offline .HTML File</span>
+                <span className="font-semibold text-slate-500">Gemini AI:</span>
+                <span className="font-bold text-emerald-700">Server-Side Ready</span>
               </div>
             </div>
           </div>
 
           <div className="space-y-2 pt-2">
             <button
-              onClick={() => {
-                if (onOpenInstallModal) onOpenInstallModal();
-                else onNavigate('apk');
-              }}
-              className="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              onClick={() => onNavigate('settings')}
+              className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Smartphone className="w-4 h-4 text-white" />
-              <span>Install Now / Download APK</span>
+              <Settings className="w-4 h-4 text-amber-300" />
+              <span>Open Settings</span>
               <ArrowRight className="w-4 h-4 text-white group-hover:translate-x-1 transition-transform" />
             </button>
             <div className="text-[11px] text-center text-slate-500 py-1">
-              Direct 1-Tap Home Screen Install
+              Customize Appearance
             </div>
           </div>
         </div>

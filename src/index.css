@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: 'Inter', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
@@ -12,6 +14,50 @@
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
   }
+
+  html.dark, html.dark body {
+    background-color: #020617;
+    color: #f1f5f9;
+  }
+}
+
+/* Global Dark Mode surface overrides (keeps .a4-sheet paper crisp white) */
+html.dark .bg-white:not(.a4-sheet):not(.a4-sheet *) {
+  background-color: #0f172a;
+}
+html.dark .bg-slate-50:not(.a4-sheet):not(.a4-sheet *),
+html.dark .bg-slate-100:not(.a4-sheet):not(.a4-sheet *),
+html.dark .bg-slate-100\/90:not(.a4-sheet) {
+  background-color: #1e293b;
+}
+html.dark .border-slate-200:not(.a4-sheet):not(.a4-sheet *),
+html.dark .border-slate-100:not(.a4-sheet):not(.a4-sheet *) {
+  border-color: #334155;
+}
+html.dark .text-slate-900:not(.a4-sheet):not(.a4-sheet *),
+html.dark .text-slate-950:not(.a4-sheet):not(.a4-sheet *),
+html.dark .text-blue-950:not(.a4-sheet):not(.a4-sheet *) {
+  color: #f8fafc;
+}
+html.dark .text-slate-700:not(.a4-sheet):not(.a4-sheet *),
+html.dark .text-slate-800:not(.a4-sheet):not(.a4-sheet *) {
+  color: #cbd5e1;
+}
+html.dark .text-slate-500:not(.a4-sheet):not(.a4-sheet *),
+html.dark .text-slate-600:not(.a4-sheet):not(.a4-sheet *) {
+  color: #94a3b8;
+}
+html.dark input:not(.a4-sheet *),
+html.dark textarea:not(.a4-sheet *),
+html.dark select:not(.a4-sheet *) {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #475569;
+}
+/* Ensure A4 sheets always preserve white paper and dark ink in dark mode */
+html.dark .a4-sheet {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
 }
 
 /* Devanagari specific class for perfect rendering */
