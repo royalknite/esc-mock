@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
   Download,
@@ -12,6 +12,9 @@ import {
   AlertCircle,
   Loader2,
   BookOpen,
+  Paperclip,
+  X,
+  FileUp,
 } from 'lucide-react';
 import { parseMCQText } from '../../utils/txtParser';
 import { MathText } from '../../utils/mathRenderer';
@@ -66,6 +69,15 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
   const [prompt, setPrompt] = useState('');
   const [sourceText, setSourceText] = useState('');
   const [showSourceBox, setShowSourceBox] = useState(false);
+  const [attachedPdf, setAttachedPdf] = useState<{
+    name: string;
+    size: number;
+    base64: string;
+  } | null>(null);
+  const [extractAllFromPdf, setExtractAllFromPdf] = useState(true);
+  const [isPdfDragging, setIsPdfDragging] = useState(false);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+
   const [subjectHint, setSubjectHint] = useState('');
   const [count, setCount] = useState<number>(25);
   const [language, setLanguage] = useState<'english' | 'hindi' | 'bilingual'>('bilingual');
@@ -86,10 +98,38 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
 
   const parsedPreview = useMemo(() => parseMCQText(generatedTxt), [generatedTxt]);
 
+  const handleAttachPdf = (file?: File) => {
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setErrorMsg('कृपया केवल .PDF फाइल अटैच करें।');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('PDF फाइल 15 MB से छोटी होनी चाहिए।');
+      return;
+    }
+    setErrorMsg(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      setAttachedPdf({
+        name: file.name,
+        size: file.size,
+        base64,
+      });
+      if (!prompt.trim()) {
+        setPrompt('Is PDF me se sabhi MCQ questions aur options sahi format me extract karo.');
+      }
+    };
+    reader.onerror = () => setErrorMsg('PDF फाइल पढ़ी नहीं जा सकी।');
+    reader.readAsDataURL(file);
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!prompt.trim() && !sourceText.trim()) {
-      setErrorMsg('कृपया Prompt लिखें या कोई Source Text पेस्ट करें।');
+    if (!prompt.trim() && !sourceText.trim() && !attachedPdf) {
+      setErrorMsg('कृपया Prompt लिखें, Source Text पेस्ट करें, या PDF फाइल अटैच करें।');
       return;
     }
 
@@ -103,6 +143,9 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
         body: JSON.stringify({
           prompt: prompt.trim(),
           sourceText: sourceText.trim(),
+          pdfBase64: attachedPdf?.base64,
+          pdfName: attachedPdf?.name,
+          extractAllFromPdf: Boolean(attachedPdf && extractAllFromPdf),
           count,
           language,
           difficulty,
@@ -224,10 +267,94 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
           </div>
         </div>
 
+        {/* Attach PDF Box */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <Paperclip className="w-3.5 h-3.5 text-red-600" />
+              <span>Attach PDF (PDF से प्रश्न निकालें)</span>
+            </span>
+            <span className="text-[10px] text-slate-500 font-medium">Scanned &amp; Text PDF • Max 15 MB</span>
+          </div>
+
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              handleAttachPdf(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+
+          {!attachedPdf ? (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsPdfDragging(true);
+              }}
+              onDragLeave={() => setIsPdfDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsPdfDragging(false);
+                handleAttachPdf(e.dataTransfer.files?.[0]);
+              }}
+              onClick={() => pdfInputRef.current?.click()}
+              className={`border-2 border-dashed rounded-xl p-3.5 text-center cursor-pointer transition-all flex items-center justify-center gap-2.5 ${
+                isPdfDragging
+                  ? 'border-blue-600 bg-blue-50'
+                  : 'border-slate-300 hover:border-blue-500 bg-slate-50/70 hover:bg-blue-50/40'
+              }`}
+            >
+              <FileUp className="w-5 h-5 text-blue-700 shrink-0" />
+              <div className="text-left">
+                <div className="text-xs font-bold text-slate-800">
+                  Click or Drop PDF File to Extract Questions
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Book pages, scanned test papers, Hindi/English &amp; Math PDFs supported
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl border border-emerald-300 bg-emerald-50/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-5 h-5 text-red-600 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">{attachedPdf.name}</div>
+                    <div className="text-[11px] text-emerald-800 font-semibold">
+                      {(attachedPdf.size / (1024 * 1024)).toFixed(2)} MB • Ready for AI Extraction
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachedPdf(null)}
+                  className="p-1 rounded-lg text-slate-500 hover:text-red-600 hover:bg-white cursor-pointer"
+                  title="Remove PDF"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={extractAllFromPdf}
+                  onChange={(e) => setExtractAllFromPdf(e.target.checked)}
+                  className="rounded border-emerald-400 text-emerald-700"
+                />
+                <span>PDF से सभी मौजूद MCQs एक साथ निकालें (Extract All MCQs)</span>
+              </label>
+            </div>
+          )}
+        </div>
+
         {/* Main Prompt */}
         <div>
           <label className="block text-xs font-bold text-slate-800 mb-1">
-            आपका Prompt (Topic, Class, Formula, या Extraction निर्देश लिखें):
+            आपका Prompt (Topic, Class, Formula, या PDF Extraction निर्देश लिखें):
           </label>
           <textarea
             rows={4}
@@ -235,7 +362,7 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
             lang="hi"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="उदाहरण: Class 10 Trigonometry ke 25 MCQ banao jisme roots, cube roots aur trigonometric fractions ho..."
+            placeholder="उदाहरण: Attached PDF se sabhi MCQ extract karo / Class 10 Trigonometry ke 25 MCQ banao jisme roots, cube roots aur trigonometric fractions ho..."
             className="w-full rounded-xl border border-slate-300 p-3 text-xs sm:text-sm font-hindi focus:outline-none focus:ring-2 focus:ring-blue-600 bg-white"
           />
         </div>
@@ -378,12 +505,16 @@ export const AIQuestionCreator: React.FC<AIQuestionCreatorProps> = ({ onLoadInto
           {isGenerating ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin text-amber-300" />
-              <span>AI Questions बना रहा है...</span>
+              <span>
+                {attachedPdf ? 'AI PDF पढ़कर Questions निकाल रहा है...' : 'AI Questions बना रहा है...'}
+              </span>
             </>
           ) : (
             <>
               <Wand2 className="w-4 h-4 text-amber-300" />
-              <span>Generate Questions &amp; Create TXT</span>
+              <span>
+                {attachedPdf ? 'Extract Questions from PDF & Create TXT' : 'Generate Questions & Create TXT'}
+              </span>
             </>
           )}
         </button>
