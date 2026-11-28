@@ -3,6 +3,7 @@ import { Question, PaperSettings } from '../../types';
 import { Download, Printer, ZoomIn, ZoomOut, Maximize2, ChevronLeft, ChevronRight, FileDown, CheckCircle } from 'lucide-react';
 import { generateA4PDFFromElements, PDFGenerationProgress, printElementContainer, isMobileOrNative } from '../../utils/pdfGenerator';
 import { fitAllPages } from '../../utils/fitPage';
+import { MathText, hasMathSyntax } from '../../utils/mathRenderer';
 
 interface PaperPreviewProps {
   questions: Question[];
@@ -354,32 +355,44 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
                           lineHeight: isCompact ? 1.18 : 1.28,
                         }}
                       >
-                        {col.map((q) => (
-                          <div key={q.id} data-q={q.number} className="text-slate-900 font-hindi" style={{ flexShrink: 0, breakInside: 'avoid' }}>
-                            <div className="flex items-start gap-1">
-                              <span className="font-bold text-slate-950 shrink-0">{q.number}.</span>
-                              <span className="min-w-0 flex-1 font-semibold text-slate-900 whitespace-normal break-words">
-                                {q.text}
-                              </span>
-                            </div>
-                            <div
-                              className="mt-0.5 grid gap-x-1.5 gap-y-0 pl-3 text-slate-800"
-                              style={{
-                                // 50/page: put A B C D on ONE line when the options are short.
-                                gridTemplateColumns:
-                                  isCompact && (['A', 'B', 'C', 'D'] as const).reduce((n, o) => n + (q.options[o] || '').length, 0) <= 40
-                                    ? 'repeat(4, minmax(0, 1fr))'
-                                    : 'repeat(2, minmax(0, 1fr))',
-                              }}
-                            >
-                              {(['A', 'B', 'C', 'D'] as const).map((opt) => (
-                                <span key={opt} className="min-w-0 break-words whitespace-normal pr-0.5">
-                                  <strong className="text-slate-950">({opt})</strong> {q.options[opt]}
+                        {col.map((q) => {
+                          const optionKeys = ['A', 'B', 'C', 'D'] as const;
+                          const totalOptLen = optionKeys.reduce((n, o) => n + (q.options[o] || '').length, 0);
+                          const hasMathInOptions = optionKeys.some((o) => hasMathSyntax(q.options[o] || ''));
+                          const hasVeryLongOption = optionKeys.some((o) => {
+                            const val = q.options[o] || '';
+                            return val.length > 52 || (hasMathSyntax(val) && val.length > 36);
+                          });
+                          const gridCols =
+                            hasVeryLongOption
+                              ? 'repeat(1, minmax(0, 1fr))'
+                              : isCompact && !hasMathInOptions && totalOptLen <= 40
+                              ? 'repeat(4, minmax(0, 1fr))'
+                              : 'repeat(2, minmax(0, 1fr))';
+
+                          return (
+                            <div key={q.id} data-q={q.number} className="text-slate-900 font-hindi" style={{ flexShrink: 0, breakInside: 'avoid' }}>
+                              <div className="flex items-start gap-1">
+                                <span className="font-bold text-slate-950 shrink-0">{q.number}.</span>
+                                <span className="min-w-0 flex-1 font-semibold text-slate-900 whitespace-normal break-words">
+                                  <MathText text={q.text} />
                                 </span>
-                              ))}
+                              </div>
+                              <div
+                                className="mt-0.5 grid gap-x-1.5 gap-y-0.5 pl-3 text-slate-800"
+                                style={{
+                                  gridTemplateColumns: gridCols,
+                                }}
+                              >
+                                {optionKeys.map((opt) => (
+                                  <span key={opt} className="math-option-cell min-w-0 break-words whitespace-normal pr-0.5">
+                                    <strong className="text-slate-950">({opt})</strong> <MathText text={q.options[opt]} />
+                                  </span>
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ))}
                   </div>

@@ -12,6 +12,7 @@ interface FileUploadAndEditorProps {
   onDataLoaded: (questions: Question[], warnings: ParseWarning[], rawText: string, fileName: string) => void;
   onOpenQuestionEditor: () => void;
   onClear: () => void;
+  onOpenAI?: () => void;
 }
 
 export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
@@ -22,6 +23,7 @@ export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
   onDataLoaded,
   onOpenQuestionEditor,
   onClear,
+  onOpenAI,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -177,13 +179,25 @@ export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
             <span>Or try instantly with pre-loaded Institute test papers:</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsManualInputOpen(!isManualInputOpen)}
-            className="text-xs text-blue-700 hover:text-blue-900 font-semibold cursor-pointer underline"
-          >
-            {isManualInputOpen ? 'Hide Paste Box' : 'Or Paste Text directly'}
-          </button>
+          <div className="flex items-center gap-3">
+            {onOpenAI && (
+              <button
+                type="button"
+                onClick={onOpenAI}
+                className="text-xs text-amber-700 hover:text-amber-900 font-bold cursor-pointer flex items-center gap-1"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Create with AI</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsManualInputOpen(!isManualInputOpen)}
+              className="text-xs text-blue-700 hover:text-blue-900 font-semibold cursor-pointer underline"
+            >
+              {isManualInputOpen ? 'Hide Paste Box' : 'Or Paste Text directly'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

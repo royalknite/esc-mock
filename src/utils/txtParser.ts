@@ -38,7 +38,7 @@ export function parseMCQText(rawContent: string): ParseResult {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const match = line.match(/^\s*(?:(?:Q|Question|प्रश्न)\s*[\.:]?\s*)?([0-9]{1,4}|[०-९]{1,4})\s*[\.\)\-\:\—]\s*(.*)$/i);
+    const match = line.match(/^\s*(?:(?:Q|Question|प्रश्न)\s*[\.:]?\s*)?([0-9]{1,4}|[०-९]{1,4})\s*(?:[\)\:\—]|\.(?!\d)|\-\s+)\s*(.*)$/i);
 
     if (match) {
       if (currentBlock) blocks.push(currentBlock);

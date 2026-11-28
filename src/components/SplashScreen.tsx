@@ -6,7 +6,7 @@ interface SplashScreenProps {
   isManualPreview?: boolean;
 }
 
-const SPLASH_DURATION_MS = 3500;
+const SPLASH_DURATION_MS = 3000;
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onDismiss, isManualPreview = false }) => {
   const [progress, setProgress] = useState(0);
@@ -23,6 +23,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onDismiss, isManualP
     setProgress(0);
     const start = performance.now();
     let rafId = 0;
+    let fallbackTimer: number | undefined;
+
+    if (!isManualPreview) {
+      fallbackTimer = window.setTimeout(safeDismiss, SPLASH_DURATION_MS + 300);
+    }
 
     const tick = (now: number) => {
       const elapsed = now - start;
@@ -32,12 +37,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onDismiss, isManualP
       if (elapsed < SPLASH_DURATION_MS) {
         rafId = requestAnimationFrame(tick);
       } else if (!isManualPreview) {
-        setTimeout(safeDismiss, 150);
+        setTimeout(safeDismiss, 100);
       }
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+    };
   }, [isManualPreview]);
 
   return (

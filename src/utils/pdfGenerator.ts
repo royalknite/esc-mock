@@ -62,7 +62,7 @@ function getEmbeddedFontCss(): Promise<string> {
 }
 
 async function buildEmbeddedFontCss(): Promise<string> {
-  const wantedFamilies = /Inter|Noto Sans Devanagari/;
+  const wantedFamilies = /Inter|Noto Sans Devanagari|KaTeX_/;
   const wantedSubsets = new Set(['latin', 'devanagari']);
   const blocks: string[] = [];
 
@@ -173,13 +173,14 @@ function collectFontFaceCss(): string {
 }
 
 function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement, clonedDocument: Document, embeddedFontCss: string) {
-  const originalNodes = [originalRoot, ...Array.from(originalRoot.querySelectorAll<HTMLElement>('*'))];
+  const originalNodes = [originalRoot, ...Array.from(originalRoot.querySelectorAll<Element>('*'))];
+  const pageScale = (originalRoot.getBoundingClientRect().width / (originalRoot.offsetWidth || 794)) || 1;
 
   // Match source and cloned nodes by a stable temporary ID. Query order can
   // differ in html2canvas clones, which previously caused page 2 to lose styles.
   // One pass to index cloned nodes (was one full-page search per node = very slow/heavy on 100+ questions).
-  const clonedById = new Map<string, HTMLElement>();
-  clonedRoot.querySelectorAll<HTMLElement>('[data-pdf-node-id]').forEach((node) => {
+  const clonedById = new Map<string, Element>();
+  clonedRoot.querySelectorAll<Element>('[data-pdf-node-id]').forEach((node) => {
     const nodeId = node.getAttribute('data-pdf-node-id');
     if (nodeId) clonedById.set(nodeId, node);
   });
@@ -189,6 +190,38 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
     if (!id) return;
     const cloned = original === originalRoot ? clonedRoot : clonedById.get(id);
     if (!cloned) return;
+
+    // Handle KaTeX SVG elements (square roots, cube roots, tall delimiters) specially:
+    // html2canvas 1.4.x fails on KaTeX's width="400em" & viewBox="0 0 400000 ..." SVGs.
+    if (original instanceof SVGElement && cloned instanceof SVGElement) {
+      const resolvedColor = window.getComputedStyle(original).color || '#0f172a';
+      if (original.tagName.toLowerCase() === 'svg') {
+        const refBox = (original.parentElement || original).getBoundingClientRect();
+        const w = Math.max(1, refBox.width / pageScale);
+        const h = Math.max(1, refBox.height / pageScale);
+        const vbAttr = original.getAttribute('viewBox') || '';
+        const vbParts = vbAttr.trim().split(/[\s,]+/).map(Number);
+        if (vbParts.length === 4 && vbParts[2] >= 10000 && vbParts[3] > 0) {
+          const visibleVbW = Math.max(1, (w / h) * vbParts[3]);
+          cloned.setAttribute('viewBox', `${vbParts[0]} ${vbParts[1]} ${visibleVbW.toFixed(2)} ${vbParts[3]}`);
+          cloned.setAttribute('preserveAspectRatio', 'none');
+        }
+        cloned.setAttribute('width', `${w.toFixed(2)}`);
+        cloned.setAttribute('height', `${h.toFixed(2)}`);
+        cloned.style.setProperty('width', `${w.toFixed(2)}px`, 'important');
+        cloned.style.setProperty('height', `${h.toFixed(2)}px`, 'important');
+        cloned.style.setProperty('display', 'block', 'important');
+        cloned.style.setProperty('position', 'static', 'important');
+        cloned.style.setProperty('fill', resolvedColor, 'important');
+        cloned.style.setProperty('color', resolvedColor, 'important');
+      } else {
+        cloned.setAttribute('fill', resolvedColor);
+        cloned.style.setProperty('fill', resolvedColor, 'important');
+      }
+      return;
+    }
+
+    if (!(original instanceof HTMLElement) || !(cloned instanceof HTMLElement)) return;
 
     const computed = window.getComputedStyle(original);
     for (let p = 0; p < computed.length; p++) {
@@ -203,6 +236,19 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
       }
     }
     cloned.style.setProperty('box-sizing', 'border-box');
+
+    // Keep KaTeX fraction bars and overbars >= 1px so html2canvas never drops thin borders
+    if (
+      original.classList.contains('frac-line') ||
+      original.classList.contains('sqrt-line') ||
+      original.classList.contains('overline-line') ||
+      original.classList.contains('underline-line')
+    ) {
+      const bw = Math.max(1, parseFloat(computed.borderBottomWidth) || 0);
+      cloned.style.setProperty('border-bottom-width', `${bw}px`, 'important');
+      cloned.style.setProperty('border-bottom-style', 'solid', 'important');
+      cloned.style.setProperty('min-height', '1px', 'important');
+    }
   });
 
   // Styles are now inline as browser-resolved RGB/px values. Removing CSS
@@ -227,7 +273,7 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
   const height = pageEl.offsetHeight || 1123;
   const embeddedFontCss = await getEmbeddedFontCss();
 
-  const sourceNodes = [pageEl, ...Array.from(pageEl.querySelectorAll<HTMLElement>('*'))];
+  const sourceNodes = [pageEl, ...Array.from(pageEl.querySelectorAll<Element>('*'))];
   sourceNodes.forEach((node, index) => node.setAttribute('data-pdf-node-id', `pdf-node-${index}`));
 
   try {
@@ -324,7 +370,7 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
         if (clonedDocument.fonts?.load) {
           const sample = 'Aa Total Qs अआ कि';
           const loads: Promise<unknown>[] = [];
-          ['Inter', 'Noto Sans Devanagari'].forEach((family) => {
+          ['Inter', 'Noto Sans Devanagari', 'KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4', 'KaTeX_AMS'].forEach((family) => {
             [400, 500, 600, 700, 800].forEach((w) => {
               loads.push(clonedDocument.fonts.load(`${w} 16px "${family}"`, sample).catch(() => []));
             });

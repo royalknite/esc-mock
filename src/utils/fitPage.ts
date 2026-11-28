@@ -1,6 +1,7 @@
 /**
  * Fits MCQ columns into the printable A4 body without collapsing the text.
- * Format 25 is intended for 25 questions/page; Format 50 for 50/page.
+ * Also scales down any extra-wide indivisible KaTeX formulas (long roots / trig fractions)
+ * so they never clip horizontally inside the 2-column layout.
  */
 export function fitQuestionColumns(sheet: HTMLElement): number {
   const cols = Array.from(sheet.querySelectorAll<HTMLElement>('[data-fit-col]'));
@@ -8,6 +9,24 @@ export function fitQuestionColumns(sheet: HTMLElement): number {
 
   const base = Number(sheet.getAttribute('data-base-font')) || 10;
   const min = Number(sheet.getAttribute('data-min-font')) || Math.max(6.2, base * 0.72);
+
+  const fitWideFormulas = () => {
+    cols.forEach((col) => {
+      const colWidth = col.clientWidth;
+      if (!colWidth) return;
+      col.querySelectorAll<HTMLElement>('.katex').forEach((katexEl) => {
+        katexEl.style.removeProperty('font-size');
+        const container = katexEl.closest<HTMLElement>('[data-q], .math-option-cell') || col;
+        const maxAllowed = Math.max(60, (container.clientWidth || colWidth) - 6);
+        const actual = katexEl.scrollWidth;
+        if (actual > maxAllowed && actual > 0) {
+          const ratio = Math.max(0.6, maxAllowed / actual);
+          katexEl.style.setProperty('font-size', `${(ratio * 100).toFixed(1)}%`, 'important');
+        }
+      });
+    });
+  };
+
   const apply = (size: number) => {
     cols.forEach((col) => {
       col.style.fontSize = `${size}px`;
@@ -15,7 +34,9 @@ export function fitQuestionColumns(sheet: HTMLElement): number {
         question.style.fontSize = `${size}px`;
       });
     });
+    fitWideFormulas();
   };
+
   const overflowing = () => cols.some((col) => col.scrollHeight > col.clientHeight + 2);
 
   let size = base;

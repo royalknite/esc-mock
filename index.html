@@ -26,11 +26,20 @@
   </head>
   <body>
     <script>
-      // Standard Service Worker Registration for valid standalone Chrome PWA identification
+      // Standard Service Worker Registration with automatic update check
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function() {
+          var hadController = Boolean(navigator.serviceWorker.controller);
+          var reloaded = false;
+          navigator.serviceWorker.addEventListener('controllerchange', function() {
+            if (hadController && !reloaded) {
+              reloaded = true;
+              window.location.reload();
+            }
+          });
           navigator.serviceWorker.register('/sw.js', { scope: './' })
             .then(function(reg) {
+              reg.update().catch(function() {});
               console.log('PWA ServiceWorker registered with scope:', reg.scope);
             })
             .catch(function(err) {

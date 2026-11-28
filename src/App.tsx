@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Header } from './components/Header';
+import { Header, type AppTab } from './components/Header';
 import { WelcomeModal } from './components/WelcomeModal';
 import { FileUploadAndEditor } from './components/QuestionPaperGenerator/FileUploadAndEditor';
 import { PaperSettingsPanel } from './components/QuestionPaperGenerator/PaperSettingsPanel';
@@ -16,6 +16,7 @@ import { HomeDashboard } from './components/HomeDashboard/HomeDashboard';
 import { APKDashboard } from './components/APKBuilder/APKDashboard';
 import { APKInstallModal } from './components/APKBuilder/APKInstallModal';
 import { DocumentPaper } from './components/QuestionPaperGenerator/DocumentPaper';
+import { AIQuestionCreator } from './components/AIQuestionGenerator/AIQuestionCreator';
 import { SplashScreen } from './components/SplashScreen';
 import { TopInstallBanner } from './components/TopInstallBanner';
 import { Question, ParseWarning, PaperSettings, OMRSettings } from './types';
@@ -29,7 +30,7 @@ const STORAGE_KEY_QUESTIONS = 'esc_questions_v1';
 const STORAGE_KEY_WELCOMED = 'esc_has_welcomed_v1';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'home' | 'paper' | 'document' | 'omr' | 'apk'>('home');
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [isWelcomeOpen, setIsWelcomeOpen] = useState(false);
   const [isQuestionEditorOpen, setIsQuestionEditorOpen] = useState(false);
   const [showSplash, setShowSplash] = useState(true);
@@ -210,6 +211,7 @@ export default function App() {
               </span>
               <span className="text-sm font-black text-blue-950">
                 {activeTab === 'home' && 'HOME DASHBOARD • OVERVIEW'}
+                {activeTab === 'ai' && 'AI QUESTION & TXT CREATOR'}
                 {activeTab === 'paper' && 'MCQ QUESTION PAPER GENERATOR'}
                 {activeTab === 'document' && 'TXT QUESTION PAPER GENERATOR'}
                 {activeTab === 'omr' && 'OMR ANSWER SHEET GENERATOR'}
@@ -218,6 +220,7 @@ export default function App() {
             </div>
             <p className="text-xs text-slate-600 mt-0.5">
               {activeTab === 'home' && 'Institute Overview, Quick Launchers, Extracted MCQ Stats & Director Desk.'}
+              {activeTab === 'ai' && 'Enter any prompt or notes to generate/extract MCQs as TXT and load directly into MCQ Paper.'}
               {activeTab === 'paper' && 'Upload TXT with MCQs, select 25 or 50 questions per page, preview live, and download authentic A4 PDF.'}
               {activeTab === 'document' && 'Upload or paste a complete TXT question paper and download it as a multi-page A4 PDF.'}
               {activeTab === 'omr' && 'Select question range (1-50, 1-100, 1-150, 1-200, 1-250), candidate fields, and download printable A4 OMR.'}
@@ -225,13 +228,23 @@ export default function App() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {activeTab !== 'home' && (
               <button
                 onClick={() => setActiveTab('home')}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-colors cursor-pointer"
               >
                 <span>🏠 Home Dashboard</span>
+              </button>
+            )}
+
+            {activeTab !== 'ai' && (
+              <button
+                onClick={() => setActiveTab('ai')}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs border border-amber-300 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-amber-600" />
+                <span>AI Create</span>
               </button>
             )}
 
@@ -304,6 +317,25 @@ export default function App() {
           />
         )}
 
+        {/* TAB 0.5: AI QUESTION & TXT CREATOR */}
+        {activeTab === 'ai' && (
+          <AIQuestionCreator
+            onLoadIntoMCQPaper={(loadedQuestions, loadedWarnings, loadedRawText, loadedFileName, meta) => {
+              handleDataLoaded(loadedQuestions, loadedWarnings, loadedRawText, loadedFileName);
+              if (meta) {
+                setPaperSettings((prev) => ({
+                  ...prev,
+                  subject: meta.subject || prev.subject,
+                  lesson: meta.lesson || prev.lesson,
+                  testTitle: meta.testTitle || prev.testTitle,
+                  totalQuestions: loadedQuestions.length,
+                }));
+              }
+              setActiveTab('paper');
+            }}
+          />
+        )}
+
         {/* TAB 1: QUESTION PAPER GENERATOR */}
         {activeTab === 'paper' && (
           <div className="space-y-6 min-w-0">
@@ -319,6 +351,7 @@ export default function App() {
                   onDataLoaded={handleDataLoaded}
                   onOpenQuestionEditor={() => setIsQuestionEditorOpen(true)}
                   onClear={handleClearAll}
+                  onOpenAI={() => setActiveTab('ai')}
                 />
 
                 <PaperSettingsPanel
@@ -379,6 +412,15 @@ export default function App() {
         >
           <span className="text-base leading-none">🏠</span>
           <span>Home</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('ai')}
+          className={`flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${
+            activeTab === 'ai' ? 'text-amber-600 font-black' : 'text-slate-500'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>AI</span>
         </button>
         <button
           onClick={() => setActiveTab('paper')}

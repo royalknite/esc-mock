@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Question } from '../../types';
 import { X, Plus, Trash2, Edit3, Check, AlertCircle } from 'lucide-react';
+import { MathText } from '../../utils/mathRenderer';
 
 interface QuestionListModalProps {
   isOpen: boolean;
@@ -210,21 +211,21 @@ export const QuestionListModal: React.FC<QuestionListModalProps> = ({
                         {q.number}.
                       </span>
                       <p className="text-slate-900 font-medium text-sm font-hindi leading-snug">
-                        {q.text}
+                        <MathText text={q.text} />
                       </p>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-600 pl-5 font-hindi">
                       <div>
-                        <span className="font-bold text-slate-800">(A)</span> {q.options.A || '—'}
+                        <span className="font-bold text-slate-800">(A)</span> <MathText text={q.options.A || '—'} />
                       </div>
                       <div>
-                        <span className="font-bold text-slate-800">(B)</span> {q.options.B || '—'}
+                        <span className="font-bold text-slate-800">(B)</span> <MathText text={q.options.B || '—'} />
                       </div>
                       <div>
-                        <span className="font-bold text-slate-800">(C)</span> {q.options.C || '—'}
+                        <span className="font-bold text-slate-800">(C)</span> <MathText text={q.options.C || '—'} />
                       </div>
                       <div>
-                        <span className="font-bold text-slate-800">(D)</span> {q.options.D || '—'}
+                        <span className="font-bold text-slate-800">(D)</span> <MathText text={q.options.D || '—'} />
                       </div>
                     </div>
                     {q.correctAnswer && (

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Upload, Download, Printer } from 'lucide-react';
 import { generateA4PDFFromElements, PDFGenerationProgress, printElementContainer, isMobileOrNative } from '../../utils/pdfGenerator';
 import { HindiTextInput } from '../common/HindiTextInput';
+import { MathText } from '../../utils/mathRenderer';
 
 const CHARS_PER_PAGE = 2600;
 function splitIntoPages(text: string): string[] {
@@ -189,7 +190,9 @@ export const DocumentPaper: React.FC = () => {
                   {subject && <p className="text-sm font-bold mt-1 font-hindi" lang="hi" dir="auto">{subject}</p>}
                   <p className="text-xs text-slate-500 mt-1">Page {index + 1} of {pages.length}</p>
                 </header>
-                <div className="text-[15px] leading-7 text-slate-900 font-hindi" lang="hi" dir="auto">{page}</div>
+                <div className="text-[15px] leading-7 text-slate-900 font-hindi" lang="hi" dir="auto">
+                  <MathText text={page} preserveNewlines />
+                </div>
               </article>
             ))}
           </div>

@@ -68,6 +68,60 @@
   margin-right: auto;
 }
 
+/* KaTeX Exam Paper & PDF Print Stabilization */
+.math-inline-node {
+  display: inline;
+  vertical-align: baseline;
+  max-width: 100%;
+}
+
+.math-display-node {
+  display: block;
+  margin: 0.25em 0;
+  max-width: 100%;
+}
+
+.katex {
+  font-size: 1.04em !important;
+  line-height: 1.35 !important;
+  white-space: normal !important;
+  max-width: 100%;
+  text-indent: 0 !important;
+}
+
+.katex .katex-html {
+  white-space: normal !important;
+}
+
+.katex .katex-base {
+  white-space: normal !important;
+}
+
+.katex .mfrac,
+.katex .sqrt {
+  white-space: nowrap !important;
+}
+
+/* Keep fraction bars and root overbars >= 1px so html2canvas and printers never drop them */
+.katex .frac-line,
+.katex .overline .overline-line,
+.katex .underline .underline-line,
+.katex .sqrt .sqrt-line {
+  border-bottom-width: max(0.05em, 1px) !important;
+  min-height: 1px !important;
+}
+
+/* Allow Hindi Devanagari inside \text{...} in formulas */
+.katex .mord.text,
+.katex .text {
+  font-family: 'Noto Sans Devanagari', 'Inter', sans-serif !important;
+}
+
+/* Clean cube-root / nth-root index positioning */
+.katex .sqrt > .katex-root {
+  margin-right: -0.55em;
+}
+
 @media print {
   html, body {
     background-color: #ffffff !important;
