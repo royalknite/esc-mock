@@ -129,7 +129,7 @@ html.dark .a4-sheet {
 
 .katex {
   font-size: 1.05em !important;
-  line-height: 1.38 !important;
+  line-height: 1.2 !important;
   white-space: normal !important;
   overflow-wrap: normal !important;
   word-break: normal !important;
@@ -145,12 +145,31 @@ html.dark .a4-sheet {
 }
 
 .katex .mfrac,
-.katex .sqrt {
+.katex .sqrt,
+.katex .vlist-t,
+.katex .vlist-r,
+.katex .vlist,
+.katex .vlist > span {
   white-space: nowrap !important;
+}
+
+.katex .vlist > span > span {
+  vertical-align: baseline !important;
 }
 
 .katex .hide-tail {
   overflow: hidden !important;
+  position: relative !important;
+}
+
+.katex svg {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: inherit !important;
+  display: block !important;
+  vertical-align: baseline !important;
 }
 
 /* Keep fraction bars and root overbars >= 1px so html2canvas and printers never drop them */

@@ -281,14 +281,22 @@ function collectFontFaceCss(): string {
   return out.join('\n');
 }
 
+interface ClonedSvgTarget {
+  clonedSvg: SVGSVGElement;
+  trueLeft: number;
+  trueTop: number;
+}
+
 function inlineComputedStyles(
   originalRoot: HTMLElement,
   clonedRoot: HTMLElement,
   clonedDocument: Document,
   embeddedFontCss: string
-) {
+): ClonedSvgTarget[] {
   const originalNodes = [originalRoot, ...Array.from(originalRoot.querySelectorAll<Element>('*'))];
-  const pageScale = originalRoot.getBoundingClientRect().width / (originalRoot.offsetWidth || 794) || 1;
+  const origRootRect = originalRoot.getBoundingClientRect();
+  const pageScale = origRootRect.width / (originalRoot.offsetWidth || 794) || 1;
+  const svgTargets: ClonedSvgTarget[] = [];
 
   const clonedById = new Map<string, Element>();
   clonedRoot.querySelectorAll<Element>('[data-pdf-node-id]').forEach((node) => {
@@ -303,14 +311,16 @@ function inlineComputedStyles(
     if (!cloned) return;
 
     if (original instanceof SVGElement && cloned instanceof SVGElement) {
-      const resolvedColor = normalizeCssColorFunctions(window.getComputedStyle(original).color || '#0f172a');
+      const origStyle = window.getComputedStyle(original);
+      const resolvedColor = normalizeCssColorFunctions(origStyle.color || '#0f172a');
       // Wipe any pre-copied oklch/oklab CSS properties html2canvas attached during DocumentCloner
       cloned.removeAttribute('style');
       if (original.tagName.toLowerCase() === 'svg') {
         const vbAttr = original.getAttribute('viewBox') || '';
         const vbParts = vbAttr.trim().split(/[\s,]+/).map(Number);
         const isWideStretchy = vbParts.length === 4 && vbParts[2] >= 10000 && vbParts[3] > 0;
-        const refBox = (isWideStretchy && original.parentElement ? original.parentElement : original).getBoundingClientRect();
+        const refEl = isWideStretchy && original.parentElement ? original.parentElement : original;
+        const refBox = refEl.getBoundingClientRect();
         const w = Math.max(1, refBox.width / pageScale);
         const h = Math.max(1, refBox.height / pageScale);
         if (isWideStretchy) {
@@ -323,9 +333,24 @@ function inlineComputedStyles(
         cloned.style.setProperty('width', `${w.toFixed(2)}px`, 'important');
         cloned.style.setProperty('height', `${h.toFixed(2)}px`, 'important');
         cloned.style.setProperty('display', 'block', 'important');
-        cloned.style.setProperty('position', 'static', 'important');
+        cloned.style.setProperty('vertical-align', 'baseline', 'important');
+        if (origStyle.position === 'absolute' || Boolean(original.closest('.katex'))) {
+          cloned.style.setProperty('position', 'absolute', 'important');
+          cloned.style.setProperty('top', '0px', 'important');
+          cloned.style.setProperty('left', '0px', 'important');
+        } else {
+          cloned.style.setProperty('position', 'static', 'important');
+        }
         cloned.style.setProperty('fill', resolvedColor, 'important');
         cloned.style.setProperty('color', resolvedColor, 'important');
+
+        if (original.closest('.katex')) {
+          svgTargets.push({
+            clonedSvg: cloned as SVGSVGElement,
+            trueLeft: (refBox.left - origRootRect.left) / pageScale,
+            trueTop: (refBox.top - origRootRect.top) / pageScale,
+          });
+        }
       } else {
         cloned.setAttribute('fill', resolvedColor);
         cloned.style.setProperty('fill', resolvedColor, 'important');
@@ -337,9 +362,19 @@ function inlineComputedStyles(
     if (!(original instanceof HTMLElement) || !(cloned instanceof HTMLElement)) return;
 
     const computed = window.getComputedStyle(original);
+    const isRelative = computed.position === 'relative';
     for (let p = 0; p < computed.length; p++) {
       const property = computed.item(p);
       if (!property || property.startsWith('--')) continue;
+      if (
+        isRelative &&
+        (property === 'bottom' ||
+          property === 'right' ||
+          property === 'inset-block-end' ||
+          property === 'inset-inline-end')
+      ) {
+        continue;
+      }
       const rawValue = computed.getPropertyValue(property);
       if (!rawValue) continue;
       const value = UNSUPPORTED_COLOR_RE.test(rawValue)
@@ -383,6 +418,7 @@ function inlineComputedStyles(
     fontStyle.textContent = fontCss;
     clonedDocument.head.appendChild(fontStyle);
   }
+  return svgTargets;
 }
 
 const COLOR_PROPS_TO_SANITIZE = [
@@ -491,9 +527,10 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
         clonedRoot.classList.remove('print:block');
         clonedRoot.classList.add('block');
 
+        let svgTargets: ClonedSvgTarget[] = [];
         if (inlineStyles) {
           try {
-            inlineComputedStyles(pageEl, clonedRoot, clonedDocument, embeddedFontCss);
+            svgTargets = inlineComputedStyles(pageEl, clonedRoot, clonedDocument, embeddedFontCss);
           } catch (e) {
             console.warn('inlineComputedStyles failed', e);
           }
@@ -517,6 +554,27 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
         clonedRoot.style.setProperty('height', `${height}px`, 'important');
         clonedRoot.style.setProperty('overflow', 'hidden', 'important');
         clonedRoot.style.setProperty('background-color', '#ffffff', 'important');
+
+        // Snap every KaTeX SVG (√, ∛, stretchy delimiters) to its exact measured live-DOM position
+        if (svgTargets.length > 0) {
+          const clonedRootRect = clonedRoot.getBoundingClientRect();
+          for (const target of svgTargets) {
+            const curRect = target.clonedSvg.getBoundingClientRect();
+            const driftX = target.trueLeft - (curRect.left - clonedRootRect.left);
+            const driftY = target.trueTop - (curRect.top - clonedRootRect.top);
+            if (Math.abs(driftX) > 0.3 || Math.abs(driftY) > 0.3) {
+              const parentEl = target.clonedSvg.parentElement as HTMLElement | null;
+              if (parentEl) {
+                parentEl.style.setProperty('overflow', 'visible', 'important');
+              }
+              const curTop = parseFloat(target.clonedSvg.style.top || '0') || 0;
+              const curLeft = parseFloat(target.clonedSvg.style.left || '0') || 0;
+              target.clonedSvg.style.setProperty('position', 'absolute', 'important');
+              target.clonedSvg.style.setProperty('top', `${(curTop + driftY).toFixed(2)}px`, 'important');
+              target.clonedSvg.style.setProperty('left', `${(curLeft + driftX).toFixed(2)}px`, 'important');
+            }
+          }
+        }
 
         // Center OMR circular bubble labels cleanly in html2canvas
         clonedRoot.querySelectorAll<HTMLElement>('.rounded-full').forEach((bubble) => {
