@@ -304,6 +304,8 @@ function inlineComputedStyles(
 
     if (original instanceof SVGElement && cloned instanceof SVGElement) {
       const resolvedColor = normalizeCssColorFunctions(window.getComputedStyle(original).color || '#0f172a');
+      // Wipe any pre-copied oklch/oklab CSS properties html2canvas attached during DocumentCloner
+      cloned.removeAttribute('style');
       if (original.tagName.toLowerCase() === 'svg') {
         const vbAttr = original.getAttribute('viewBox') || '';
         const vbParts = vbAttr.trim().split(/[\s,]+/).map(Number);
@@ -327,6 +329,7 @@ function inlineComputedStyles(
       } else {
         cloned.setAttribute('fill', resolvedColor);
         cloned.style.setProperty('fill', resolvedColor, 'important');
+        cloned.style.setProperty('color', resolvedColor, 'important');
       }
       return;
     }
@@ -364,14 +367,89 @@ function inlineComputedStyles(
   });
 
   const fontCss = embeddedFontCss || collectFontFaceCss();
-  clonedDocument.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
+  clonedDocument.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
     if (!embeddedFontCss && node instanceof HTMLLinkElement && /fonts\.googleapis\.com/i.test(node.href)) return;
     node.remove();
   });
+  if ('adoptedStyleSheets' in clonedDocument) {
+    try {
+      (clonedDocument as Document & { adoptedStyleSheets: CSSStyleSheet[] }).adoptedStyleSheets = [];
+    } catch {
+      // ignore read-only adoptedStyleSheets
+    }
+  }
   if (fontCss) {
     const fontStyle = clonedDocument.createElement('style');
     fontStyle.textContent = fontCss;
     clonedDocument.head.appendChild(fontStyle);
+  }
+}
+
+const COLOR_PROPS_TO_SANITIZE = [
+  'color',
+  'background-color',
+  'background-image',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'outline-color',
+  'text-decoration-color',
+  '-webkit-text-stroke-color',
+  '-webkit-text-fill-color',
+  'box-shadow',
+  'text-shadow',
+  'caret-color',
+  'column-rule-color',
+  'fill',
+  'stroke',
+];
+
+function sanitizeClonedDocumentColors(clonedDocument: Document) {
+  const view = clonedDocument.defaultView || window;
+  const allEls: Element[] = [
+    clonedDocument.documentElement,
+    clonedDocument.body,
+    ...Array.from(clonedDocument.body.querySelectorAll('*')),
+  ].filter(Boolean) as Element[];
+
+  for (const el of allEls) {
+    const styleOwner = el as HTMLElement | SVGElement;
+    if (!styleOwner.style) continue;
+
+    // 1. Sanitize any inline properties already copied by html2canvas (including <html2canvaspseudoelement>)
+    const styleLen = styleOwner.style.length;
+    for (let i = 0; i < styleLen; i++) {
+      const prop = styleOwner.style.item(i);
+      if (!prop) continue;
+      const val = styleOwner.style.getPropertyValue(prop);
+      if (val && UNSUPPORTED_COLOR_RE.test(val)) {
+        try {
+          styleOwner.style.setProperty(prop, normalizeCssColorFunctions(val), 'important');
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // 2. Fallback: ensure cssText itself has zero oklch/oklab/color() tokens
+    const rawAttr = el.getAttribute('style');
+    if (rawAttr && UNSUPPORTED_COLOR_RE.test(rawAttr)) {
+      el.setAttribute('style', normalizeCssColorFunctions(rawAttr));
+    }
+
+    // 3. Check computed color properties in case inherited/UA values contain unsupported color functions
+    try {
+      const cs = view.getComputedStyle(el);
+      for (const prop of COLOR_PROPS_TO_SANITIZE) {
+        const val = cs.getPropertyValue(prop);
+        if (val && UNSUPPORTED_COLOR_RE.test(val)) {
+          styleOwner.style.setProperty(prop, normalizeCssColorFunctions(val), 'important');
+        }
+      }
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -462,6 +540,9 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
           bubble.style.setProperty('box-sizing', 'border-box', 'important');
           bubble.style.setProperty('flex-shrink', '0', 'important');
         });
+
+        // Final sweep across html, body, clonedRoot, SVGs, and html2canvaspseudoelement nodes
+        sanitizeClonedDocumentColors(clonedDocument);
 
         try {
           if (clonedDocument.fonts?.load) {

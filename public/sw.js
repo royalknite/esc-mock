@@ -4,7 +4,7 @@
  * with offline fallback to cached assets.
  */
 
-const CACHE_NAME = 'esc-exam-v4';
+const CACHE_NAME = 'esc-exam-v5';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/icon.svg',
