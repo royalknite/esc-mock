@@ -281,10 +281,87 @@ function collectFontFaceCss(): string {
   return out.join('\n');
 }
 
+function collectKatexCss(): string {
+  const out: string[] = [];
+  const walk = (rules: CSSRuleList) => {
+    Array.from(rules).forEach((rule) => {
+      if (typeof CSSStyleRule !== 'undefined' && rule instanceof CSSStyleRule) {
+        if (/\.katex|\.math-inline-node|\.math-display-node/.test(rule.selectorText)) {
+          const text = rule.cssText;
+          out.push(UNSUPPORTED_COLOR_RE.test(text) ? normalizeCssColorFunctions(text) : text);
+        }
+      } else if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) {
+        walk((rule as CSSGroupingRule).cssRules);
+      }
+    });
+  };
+  Array.from(document.styleSheets).forEach((sheet) => {
+    try {
+      walk(sheet.cssRules);
+    } catch {
+      // Ignore cross-origin stylesheets
+    }
+  });
+  return out.join('\n');
+}
+
+function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, w: number, h: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      const serializer = new XMLSerializer();
+      const svgMarkup = serializer.serializeToString(svgEl);
+      const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+      const img = new Image();
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve(null);
+        }
+      }, 900);
+      img.onload = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        try {
+          const dpr = 3;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(w * dpr));
+          canvas.height = Math.max(1, Math.round(h * dpr));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          ctx.scale(dpr, dpr);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(null);
+        }
+      };
+      img.src = svgDataUrl;
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 interface ClonedSvgTarget {
-  clonedSvg: SVGSVGElement;
-  trueLeft: number;
-  trueTop: number;
+  clonedEl: HTMLElement | SVGSVGElement;
+  clonedKatex: HTMLElement;
+  relLeft: number;
+  relTop: number;
+  w: number;
+  h: number;
+  rasterPromise?: Promise<string | null>;
 }
 
 function inlineComputedStyles(
@@ -297,6 +374,7 @@ function inlineComputedStyles(
   const origRootRect = originalRoot.getBoundingClientRect();
   const pageScale = origRootRect.width / (originalRoot.offsetWidth || 794) || 1;
   const svgTargets: ClonedSvgTarget[] = [];
+  const katexCss = collectKatexCss();
 
   const clonedById = new Map<string, Element>();
   clonedRoot.querySelectorAll<Element>('[data-pdf-node-id]').forEach((node) => {
@@ -328,28 +406,66 @@ function inlineComputedStyles(
           cloned.setAttribute('viewBox', `${vbParts[0]} ${vbParts[1]} ${visibleVbW.toFixed(2)} ${vbParts[3]}`);
           cloned.setAttribute('preserveAspectRatio', 'none');
         }
+        cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
         cloned.setAttribute('width', `${w.toFixed(2)}`);
         cloned.setAttribute('height', `${h.toFixed(2)}`);
-        cloned.style.setProperty('width', `${w.toFixed(2)}px`, 'important');
-        cloned.style.setProperty('height', `${h.toFixed(2)}px`, 'important');
-        cloned.style.setProperty('display', 'block', 'important');
-        cloned.style.setProperty('vertical-align', 'baseline', 'important');
-        if (origStyle.position === 'absolute' || Boolean(original.closest('.katex'))) {
+        cloned.setAttribute('fill', resolvedColor);
+
+        // Bake computed fill/stroke colors directly onto SVG shapes so PNG rasterization matches CSS
+        const origShapes = Array.from(original.querySelectorAll('*'));
+        const clonedShapes = Array.from(cloned.querySelectorAll('*'));
+        origShapes.forEach((shape, idx) => {
+          const clonedShape = clonedShapes[idx];
+          if (!clonedShape) return;
+          clonedShape.removeAttribute('style');
+          const cs = window.getComputedStyle(shape);
+          const f = normalizeCssColorFunctions(cs.fill || resolvedColor);
+          const s = normalizeCssColorFunctions(cs.stroke || 'none');
+          if (f && f !== 'none') clonedShape.setAttribute('fill', f);
+          else clonedShape.setAttribute('fill', 'none');
+          if (s && s !== 'none') {
+            clonedShape.setAttribute('stroke', s);
+            if (cs.strokeWidth) clonedShape.setAttribute('stroke-width', cs.strokeWidth);
+          } else {
+            clonedShape.setAttribute('stroke', 'none');
+          }
+        });
+
+        const origKatex = original.closest('.katex') as HTMLElement | null;
+        const clonedKatexId = origKatex?.getAttribute('data-pdf-node-id');
+        const clonedKatex = (clonedKatexId ? clonedById.get(clonedKatexId) : null) as HTMLElement | null;
+
+        if (origKatex && clonedKatex) {
+          const origKatexBox = origKatex.getBoundingClientRect();
+          const relLeft = (refBox.left - origKatexBox.left) / pageScale;
+          const relTop = (refBox.top - origKatexBox.top) / pageScale;
+
+          const rasterPromise = rasterizeSvgToPngDataUrl(cloned as SVGSVGElement, w, h);
+          cloned.style.setProperty('width', `${w.toFixed(2)}px`, 'important');
+          cloned.style.setProperty('height', `${h.toFixed(2)}px`, 'important');
+          cloned.style.setProperty('display', 'block', 'important');
           cloned.style.setProperty('position', 'absolute', 'important');
           cloned.style.setProperty('top', '0px', 'important');
           cloned.style.setProperty('left', '0px', 'important');
-        } else {
-          cloned.style.setProperty('position', 'static', 'important');
-        }
-        cloned.style.setProperty('fill', resolvedColor, 'important');
-        cloned.style.setProperty('color', resolvedColor, 'important');
+          cloned.style.setProperty('fill', resolvedColor, 'important');
+          cloned.style.setProperty('color', resolvedColor, 'important');
 
-        if (original.closest('.katex')) {
           svgTargets.push({
-            clonedSvg: cloned as SVGSVGElement,
-            trueLeft: (refBox.left - origRootRect.left) / pageScale,
-            trueTop: (refBox.top - origRootRect.top) / pageScale,
+            clonedEl: cloned as SVGSVGElement,
+            clonedKatex,
+            relLeft,
+            relTop,
+            w,
+            h,
+            rasterPromise,
           });
+        } else {
+          cloned.style.setProperty('width', `${w.toFixed(2)}px`, 'important');
+          cloned.style.setProperty('height', `${h.toFixed(2)}px`, 'important');
+          cloned.style.setProperty('display', 'block', 'important');
+          cloned.style.setProperty('position', origStyle.position === 'absolute' ? 'absolute' : 'static', 'important');
+          cloned.style.setProperty('fill', resolvedColor, 'important');
+          cloned.style.setProperty('color', resolvedColor, 'important');
         }
       } else {
         cloned.setAttribute('fill', resolvedColor);
@@ -361,20 +477,31 @@ function inlineComputedStyles(
 
     if (!(original instanceof HTMLElement) || !(cloned instanceof HTMLElement)) return;
 
+    // Keep native em-unit KaTeX CSS intact for internal .katex spans (prevents .vlist / .pstrut warping)
+    const owningKatex = original.closest('.katex');
+    if (owningKatex && original !== owningKatex) {
+      const computed = window.getComputedStyle(original);
+      const colorVal = normalizeCssColorFunctions(computed.color || '#0f172a');
+      cloned.style.setProperty('color', colorVal);
+      if (
+        original.classList.contains('frac-line') ||
+        original.classList.contains('sqrt-line') ||
+        original.classList.contains('overline-line') ||
+        original.classList.contains('underline-line')
+      ) {
+        const bw = Math.max(1, parseFloat(computed.borderBottomWidth) || 0);
+        cloned.style.setProperty('border-bottom-width', `${bw}px`, 'important');
+        cloned.style.setProperty('border-bottom-style', 'solid', 'important');
+        cloned.style.setProperty('border-bottom-color', colorVal, 'important');
+        cloned.style.setProperty('min-height', '1px', 'important');
+      }
+      return;
+    }
+
     const computed = window.getComputedStyle(original);
-    const isRelative = computed.position === 'relative';
     for (let p = 0; p < computed.length; p++) {
       const property = computed.item(p);
       if (!property || property.startsWith('--')) continue;
-      if (
-        isRelative &&
-        (property === 'bottom' ||
-          property === 'right' ||
-          property === 'inset-block-end' ||
-          property === 'inset-inline-end')
-      ) {
-        continue;
-      }
       const rawValue = computed.getPropertyValue(property);
       if (!rawValue) continue;
       const value = UNSUPPORTED_COLOR_RE.test(rawValue)
@@ -387,18 +514,6 @@ function inlineComputedStyles(
       }
     }
     cloned.style.setProperty('box-sizing', 'border-box');
-
-    if (
-      original.classList.contains('frac-line') ||
-      original.classList.contains('sqrt-line') ||
-      original.classList.contains('overline-line') ||
-      original.classList.contains('underline-line')
-    ) {
-      const bw = Math.max(1, parseFloat(computed.borderBottomWidth) || 0);
-      cloned.style.setProperty('border-bottom-width', `${bw}px`, 'important');
-      cloned.style.setProperty('border-bottom-style', 'solid', 'important');
-      cloned.style.setProperty('min-height', '1px', 'important');
-    }
   });
 
   const fontCss = embeddedFontCss || collectFontFaceCss();
@@ -413,10 +528,11 @@ function inlineComputedStyles(
       // ignore read-only adoptedStyleSheets
     }
   }
-  if (fontCss) {
-    const fontStyle = clonedDocument.createElement('style');
-    fontStyle.textContent = fontCss;
-    clonedDocument.head.appendChild(fontStyle);
+  const combinedCss = [fontCss, katexCss].filter(Boolean).join('\n');
+  if (combinedCss) {
+    const styleEl = clonedDocument.createElement('style');
+    styleEl.textContent = combinedCss;
+    clonedDocument.head.appendChild(styleEl);
   }
   return svgTargets;
 }
@@ -555,27 +671,6 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
         clonedRoot.style.setProperty('overflow', 'hidden', 'important');
         clonedRoot.style.setProperty('background-color', '#ffffff', 'important');
 
-        // Snap every KaTeX SVG (√, ∛, stretchy delimiters) to its exact measured live-DOM position
-        if (svgTargets.length > 0) {
-          const clonedRootRect = clonedRoot.getBoundingClientRect();
-          for (const target of svgTargets) {
-            const curRect = target.clonedSvg.getBoundingClientRect();
-            const driftX = target.trueLeft - (curRect.left - clonedRootRect.left);
-            const driftY = target.trueTop - (curRect.top - clonedRootRect.top);
-            if (Math.abs(driftX) > 0.3 || Math.abs(driftY) > 0.3) {
-              const parentEl = target.clonedSvg.parentElement as HTMLElement | null;
-              if (parentEl) {
-                parentEl.style.setProperty('overflow', 'visible', 'important');
-              }
-              const curTop = parseFloat(target.clonedSvg.style.top || '0') || 0;
-              const curLeft = parseFloat(target.clonedSvg.style.left || '0') || 0;
-              target.clonedSvg.style.setProperty('position', 'absolute', 'important');
-              target.clonedSvg.style.setProperty('top', `${(curTop + driftY).toFixed(2)}px`, 'important');
-              target.clonedSvg.style.setProperty('left', `${(curLeft + driftX).toFixed(2)}px`, 'important');
-            }
-          }
-        }
-
         // Center OMR circular bubble labels cleanly in html2canvas
         clonedRoot.querySelectorAll<HTMLElement>('.rounded-full').forEach((bubble) => {
           const rect = bubble.getBoundingClientRect();
@@ -599,9 +694,7 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
           bubble.style.setProperty('flex-shrink', '0', 'important');
         });
 
-        // Final sweep across html, body, clonedRoot, SVGs, and html2canvaspseudoelement nodes
-        sanitizeClonedDocumentColors(clonedDocument);
-
+        // Wait for fonts FIRST so KaTeX metrics settle before aligning/replacing radical SVGs
         try {
           if (clonedDocument.fonts?.load) {
             const sample = 'Aa Total Qs अआ कि';
@@ -621,6 +714,58 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
         } catch {
           // ignore font wait failure
         }
+
+        // Replace KaTeX SVGs with crisp 3x PNG images & lock directly relative to .katex container
+        if (svgTargets.length > 0) {
+          await Promise.all(
+            svgTargets.map(async (target) => {
+              const pngUrl = target.rasterPromise ? await target.rasterPromise : null;
+              if (pngUrl && target.clonedEl.parentNode) {
+                const img = clonedDocument.createElement('img');
+                img.src = pngUrl;
+                img.alt = '';
+                img.style.setProperty('position', 'absolute', 'important');
+                img.style.setProperty('top', '0px', 'important');
+                img.style.setProperty('left', '0px', 'important');
+                img.style.setProperty('width', `${target.w.toFixed(2)}px`, 'important');
+                img.style.setProperty('height', `${target.h.toFixed(2)}px`, 'important');
+                img.style.setProperty('max-width', 'none', 'important');
+                img.style.setProperty('display', 'block', 'important');
+                img.style.setProperty('margin', '0', 'important');
+                img.style.setProperty('padding', '0', 'important');
+                img.style.setProperty('pointer-events', 'none', 'important');
+                target.clonedEl.replaceWith(img);
+                target.clonedEl = img;
+                if (typeof img.decode === 'function') {
+                  await img.decode().catch(() => undefined);
+                }
+              }
+            })
+          );
+
+          for (const target of svgTargets) {
+            const katexRect = target.clonedKatex.getBoundingClientRect();
+            const curRect = target.clonedEl.getBoundingClientRect();
+            const curRelLeft = curRect.left - katexRect.left;
+            const curRelTop = curRect.top - katexRect.top;
+            const driftX = target.relLeft - curRelLeft;
+            const driftY = target.relTop - curRelTop;
+            if (Math.abs(driftX) > 0.3 || Math.abs(driftY) > 0.3) {
+              const parentEl = target.clonedEl.parentElement as HTMLElement | null;
+              if (parentEl) {
+                parentEl.style.setProperty('overflow', 'visible', 'important');
+              }
+              const curTop = parseFloat(target.clonedEl.style.top || '0') || 0;
+              const curLeft = parseFloat(target.clonedEl.style.left || '0') || 0;
+              target.clonedEl.style.setProperty('position', 'absolute', 'important');
+              target.clonedEl.style.setProperty('top', `${(curTop + driftY).toFixed(2)}px`, 'important');
+              target.clonedEl.style.setProperty('left', `${(curLeft + driftX).toFixed(2)}px`, 'important');
+            }
+          }
+        }
+
+        // Final sweep across html, body, clonedRoot, SVGs, and html2canvaspseudoelement nodes
+        sanitizeClonedDocumentColors(clonedDocument);
       },
     });
   } finally {
