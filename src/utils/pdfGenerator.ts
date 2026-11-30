@@ -73,7 +73,12 @@ async function buildEmbeddedFontCss(): Promise<string> {
         const text = rule.cssText;
         const family = /font-family:\s*['"]?([^;'"]+)['"]?/.exec(text)?.[1] ?? '';
         if (wantedFamilies.test(family)) {
-          const normalized = text.replace(/url\((['"]?)([^)'"]+)\1\)/g, (_m, _q, rawUrl: string) => {
+          // Prefer woff2 when multiple formats (.woff2, .woff, .ttf) are listed to cut memory/network overhead
+          const compactSrc = text.replace(/src:\s*([^;]+);/i, (full, srcList: string) => {
+            const woff2Match = srcList.match(/url\([^)]*\.woff2[^)]*\)(?:\s*format\([^)]*\))?/i);
+            return woff2Match ? `src: ${woff2Match[0]};` : full;
+          });
+          const normalized = compactSrc.replace(/url\((['"]?)([^)'"]+)\1\)/g, (_m, _q, rawUrl: string) => {
             if (rawUrl.startsWith('data:')) return `url("${rawUrl}")`;
             try {
               const abs = new URL(rawUrl, baseHref).href;
@@ -196,12 +201,13 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
     if (original instanceof SVGElement && cloned instanceof SVGElement) {
       const resolvedColor = window.getComputedStyle(original).color || '#0f172a';
       if (original.tagName.toLowerCase() === 'svg') {
-        const refBox = (original.parentElement || original).getBoundingClientRect();
-        const w = Math.max(1, refBox.width / pageScale);
-        const h = Math.max(1, refBox.height / pageScale);
         const vbAttr = original.getAttribute('viewBox') || '';
         const vbParts = vbAttr.trim().split(/[\s,]+/).map(Number);
-        if (vbParts.length === 4 && vbParts[2] >= 10000 && vbParts[3] > 0) {
+        const isWideStretchy = vbParts.length === 4 && vbParts[2] >= 10000 && vbParts[3] > 0;
+        const refBox = (isWideStretchy && original.parentElement ? original.parentElement : original).getBoundingClientRect();
+        const w = Math.max(1, refBox.width / pageScale);
+        const h = Math.max(1, refBox.height / pageScale);
+        if (isWideStretchy) {
           const visibleVbW = Math.max(1, (w / h) * vbParts[3]);
           cloned.setAttribute('viewBox', `${vbParts[0]} ${vbParts[1]} ${visibleVbW.toFixed(2)} ${vbParts[3]}`);
           cloned.setAttribute('preserveAspectRatio', 'none');

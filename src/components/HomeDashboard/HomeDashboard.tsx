@@ -68,13 +68,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
             <button
-              onClick={() => onNavigate('ai')}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-blue-950 font-black text-xs sm:text-sm shadow-md transition-all cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>AI Question Create</span>
-            </button>
-            <button
               onClick={() => onNavigate('paper')}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
             >
@@ -135,48 +128,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </div>
 
       {/* Main Action Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-        {/* Card 0: AI Question & TXT Creator */}
-        <div className="bg-white rounded-2xl border-2 border-amber-200 hover:border-amber-500 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group">
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-12 h-12 rounded-xl bg-amber-500 text-blue-950 flex items-center justify-center group-hover:scale-105 transition-transform">
-                <Sparkles className="w-6 h-6" />
-              </div>
-              <span className="text-xs font-bold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-                Prompt → TXT
-              </span>
-            </div>
-            <h3 className="text-base font-black text-slate-950 mb-1">
-              AI Question Creator
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed mb-3">
-              कोई भी Prompt या Notes दें — AI अपने आप MCQ बनाकर <strong>.TXT फाइल</strong> तैयार करेगा और 1 क्लिक में <strong>MCQ Paper</strong> बना देगा।
-            </p>
-            <div className="bg-amber-50/60 rounded-xl p-2.5 border border-amber-100 mb-3 space-y-1 text-[11px] text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Formulas:</span>
-                <span className="font-bold text-amber-900">LaTeX, Roots &amp; Fractions</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Languages:</span>
-                <span className="font-bold text-slate-900">Hindi &amp; English</span>
-              </div>
-            </div>
-          </div>
-          <div className="space-y-2 pt-2">
-            <button
-              onClick={() => onNavigate('ai')}
-              className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-400 text-blue-950 rounded-xl text-xs font-black shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>Create with AI</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </button>
-            <div className="text-[11px] text-center text-slate-400 py-1">
-              Export .TXT or Load to Paper
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Card 1: MCQ Question Paper Generator */}
         <div className="bg-white rounded-2xl border-2 border-blue-100 hover:border-blue-500 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group">
           <div>
@@ -192,7 +144,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               MCQ Question Paper Generator
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed mb-3">
-              Upload any TXT file with MCQs. Automatically extracts questions and options in English &amp; Hindi Devanagari. Choose <strong>25</strong> or <strong>50 Qs/Page</strong> layout.
+              Upload or paste MCQs from ChatGPT, Gemini, DeepSeek, Claude or TXT files. Supports LaTeX math (roots, cube roots, trig fractions) &amp; Hindi Devanagari in <strong>25</strong> or <strong>50 Qs/Page</strong>.
             </p>
 
             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200 mb-3 space-y-1 text-[11px] text-slate-700">
@@ -278,14 +230,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <Settings className="w-6 h-6 text-amber-300" />
               </div>
               <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
-                Theme &amp; AI
+                Theme Mode
               </span>
             </div>
             <h3 className="text-base font-black text-slate-950 mb-1">
               App Settings
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed mb-3">
-              Switch between <strong>Dark Mode</strong> and <strong>Light Mode</strong>, and check the Gemini AI Question service status.
+              Switch smoothly between <strong>Dark Mode</strong> and <strong>Light Mode</strong> while keeping printable A4 sheets crisp white.
             </p>
 
             <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200 mb-3 space-y-1 text-[11px] text-slate-700">
@@ -294,8 +246,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <span className="font-bold text-slate-900">Light / Dark Mode</span>
               </div>
               <div className="flex justify-between">
-                <span className="font-semibold text-slate-500">Gemini AI:</span>
-                <span className="font-bold text-emerald-700">Server-Side Ready</span>
+                <span className="font-semibold text-slate-500">A4 Print Sheets:</span>
+                <span className="font-bold text-emerald-700">Always White Paper</span>
               </div>
             </div>
           </div>

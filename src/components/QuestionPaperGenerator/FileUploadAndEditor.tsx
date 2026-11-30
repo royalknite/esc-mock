@@ -12,7 +12,6 @@ interface FileUploadAndEditorProps {
   onDataLoaded: (questions: Question[], warnings: ParseWarning[], rawText: string, fileName: string) => void;
   onOpenQuestionEditor: () => void;
   onClear: () => void;
-  onOpenAI?: () => void;
 }
 
 export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
@@ -23,7 +22,6 @@ export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
   onDataLoaded,
   onOpenQuestionEditor,
   onClear,
-  onOpenAI,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -160,7 +158,7 @@ export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
               )}
             </span>
             <span className="text-xs text-slate-500 block mt-0.5">
-              Supports 1., (A), (B), (C), (D) format in English, Hindi, and mathematical symbols
+              Supports ChatGPT, Gemini, DeepSeek, Claude &amp; TXT formats with LaTeX formulas &amp; Hindi
             </span>
           </div>
 
@@ -180,16 +178,6 @@ export const FileUploadAndEditor: React.FC<FileUploadAndEditorProps> = ({
             <span>Or try instantly with pre-loaded Institute test papers:</span>
           </div>
           <div className="flex items-center gap-3">
-            {onOpenAI && (
-              <button
-                type="button"
-                onClick={onOpenAI}
-                className="text-xs text-amber-700 hover:text-amber-900 font-bold cursor-pointer flex items-center gap-1"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Create with AI</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setIsManualInputOpen(!isManualInputOpen)}

@@ -1,10 +1,10 @@
 import React from 'react';
-import { GraduationCap, BookOpen, FileCheck2, CheckCircle2, Sparkles, X, ArrowRight, ShieldCheck, Languages } from 'lucide-react';
+import { GraduationCap, BookOpen, FileCheck2, CheckCircle2, Sparkles, X, ArrowRight, ShieldCheck, Languages, Settings } from 'lucide-react';
 
 interface WelcomeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectTab: (tab: 'ai' | 'paper' | 'omr') => void;
+  onSelectTab: (tab: 'paper' | 'omr' | 'settings') => void;
 }
 
 export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onSelectTab }) => {
@@ -47,10 +47,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onS
         <div className="p-6 sm:p-8 space-y-6">
           <div className="text-center sm:text-left">
             <h3 className="text-lg font-bold text-slate-900">
-              AI Question Creator, Question Paper &amp; OMR Sheet PDF Generator
+              Question Paper &amp; OMR Sheet PDF Generator
             </h3>
             <p className="text-slate-600 text-sm mt-1 leading-relaxed">
-              Generate MCQs with AI, create print-ready A4 Question Papers with full Hindi Devanagari &amp; LaTeX math formula rendering, and export OMR Answer Sheets.
+              Create print-ready A4 Question Papers from ChatGPT, Gemini, DeepSeek, Claude or TXT files with full Hindi Devanagari &amp; LaTeX math formula rendering, and export OMR Answer Sheets.
             </p>
           </div>
 
@@ -106,28 +106,28 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ isOpen, onClose, onS
               </div>
             </div>
 
-            {/* AI Question Creator Card */}
+            {/* Settings Card */}
             <div
               onClick={() => {
-                onSelectTab('ai');
+                onSelectTab('settings');
                 onClose();
               }}
-              className="group p-4 rounded-xl border-2 border-amber-300 hover:border-amber-500 bg-amber-50/40 hover:bg-amber-50 transition-all cursor-pointer flex flex-col justify-between"
+              className="group p-4 rounded-xl border-2 border-slate-200 hover:border-slate-500 bg-slate-50/70 hover:bg-slate-100 transition-all cursor-pointer flex flex-col justify-between"
             >
               <div>
-                <div className="w-9 h-9 rounded-lg bg-amber-500 text-blue-950 flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
-                  <Sparkles className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-300 flex items-center justify-center mb-2.5 group-hover:scale-105 transition-transform">
+                  <Settings className="w-4 h-4" />
                 </div>
                 <h4 className="font-bold text-slate-950 text-sm mb-1 flex items-center justify-between">
-                  <span>AI Question Creator</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 group-hover:translate-x-1 transition-transform" />
+                  <span>App Settings</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-700 group-hover:translate-x-1 transition-transform" />
                 </h4>
                 <p className="text-[11px] text-slate-600 leading-snug mb-3">
-                  Create or extract MCQs from any prompt or notes into TXT and load straight into MCQ Paper.
+                  Switch between Dark Mode and Light Mode anytime while keeping A4 PDF pages crisp white.
                 </p>
               </div>
-              <div className="text-[10px] font-bold text-amber-900 bg-white px-2 py-1 rounded border border-amber-200 text-center">
-                Gemini AI + LaTeX
+              <div className="text-[10px] font-bold text-slate-800 bg-white px-2 py-1 rounded border border-slate-200 text-center">
+                Light &amp; Dark Theme
               </div>
             </div>
           </div>

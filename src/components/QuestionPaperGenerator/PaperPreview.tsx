@@ -359,12 +359,17 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
                           const optionKeys = ['A', 'B', 'C', 'D'] as const;
                           const totalOptLen = optionKeys.reduce((n, o) => n + (q.options[o] || '').length, 0);
                           const hasMathInOptions = optionKeys.some((o) => hasMathSyntax(q.options[o] || ''));
-                          const hasVeryLongOption = optionKeys.some((o) => {
+                          const hasComplexFormula = optionKeys.some((o) => {
                             const val = q.options[o] || '';
-                            return val.length > 52 || (hasMathSyntax(val) && val.length > 36);
+                            const mathCmdCount = (val.match(/\\(?:frac|dfrac|tfrac|sqrt|cbrt)|[√∛]/g) || []).length;
+                            return (
+                              val.length > 52 ||
+                              (hasMathSyntax(val) && val.length > 30) ||
+                              (mathCmdCount >= 2 && val.length > 22)
+                            );
                           });
                           const gridCols =
-                            hasVeryLongOption
+                            hasComplexFormula
                               ? 'repeat(1, minmax(0, 1fr))'
                               : isCompact && !hasMathInOptions && totalOptLen <= 40
                               ? 'repeat(4, minmax(0, 1fr))'

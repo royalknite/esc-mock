@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Settings as SettingsIcon, Sun, Moon, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
+import React from 'react';
+import { Settings as SettingsIcon, Sun, Moon, CheckCircle2 } from 'lucide-react';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -9,23 +9,6 @@ interface SettingsPanelProps {
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({ theme, onThemeChange }) => {
-  const [aiReady, setAiReady] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/health')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled) setAiReady(Boolean(data?.hasApiKey));
-      })
-      .catch(() => {
-        if (!cancelled) setAiReady(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xs p-5 sm:p-6 space-y-6">
@@ -37,7 +20,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ theme, onThemeChan
           <div>
             <h2 className="text-lg font-black text-slate-900 dark:text-white">App Settings</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Theme preference (Dark / Light Mode) &amp; AI Question Service status
+              Appearance &amp; Theme preference (Dark / Light Mode)
             </p>
           </div>
         </div>
@@ -95,43 +78,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ theme, onThemeChan
               </div>
               {theme === 'dark' && <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />}
             </button>
-          </div>
-        </div>
-
-        {/* Server-Side Gemini AI Status */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Gemini AI Question Service
-            </h3>
-          </div>
-
-          <div
-            className={`p-4 rounded-xl border text-xs flex items-start gap-3 ${
-              aiReady
-                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-            }`}
-          >
-            {aiReady ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-            )}
-            <div className="space-y-1">
-              <div className="font-bold">
-                {aiReady === null
-                  ? 'Checking Gemini AI service status...'
-                  : aiReady
-                  ? 'Connected — Gemini AI Question Generator is ready'
-                  : 'Gemini API key is managed in AI Studio Settings > Secrets'}
-              </div>
-              <p className="opacity-90 leading-relaxed">
-                Your <code className="font-mono font-semibold">GEMINI_API_KEY</code> is securely managed on the server via AI Studio&apos;s{' '}
-                <strong>Settings &gt; Secrets</strong> panel so it is never exposed in the browser.
-              </p>
-            </div>
           </div>
         </div>
       </div>

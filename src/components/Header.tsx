@@ -1,7 +1,7 @@
 import React from 'react';
-import { BookOpen, FileCheck2, FileText, HelpCircle, Phone, MapPin, Sparkles, Settings } from 'lucide-react';
+import { BookOpen, FileCheck2, FileText, HelpCircle, Phone, MapPin, Settings } from 'lucide-react';
 
-export type AppTab = 'home' | 'ai' | 'paper' | 'document' | 'omr' | 'settings';
+export type AppTab = 'home' | 'paper' | 'document' | 'omr' | 'settings';
 
 interface HeaderProps {
   activeTab: AppTab;
@@ -72,7 +72,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenW
             <p className="text-sm font-semibold text-red-600 tracking-wide flex items-center gap-1.5">
               <span>Dir. Deepak Sir</span>
               <span className="text-slate-300">•</span>
-              <span className="text-slate-500 font-normal text-xs">AI Questions, Paper &amp; OMR PDF</span>
+              <span className="text-slate-500 font-normal text-xs">Question Paper &amp; OMR PDF</span>
             </p>
           </div>
         </div>
@@ -89,17 +89,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, onOpenW
           >
             <span>🏠</span>
             <span>Home</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={`shrink-0 flex items-center justify-center gap-1 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
-              activeTab === 'ai'
-                ? 'bg-amber-500 text-blue-950 shadow-sm ring-1 ring-amber-600'
-                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            <span>AI Create</span>
           </button>
           <button
             onClick={() => setActiveTab('paper')}

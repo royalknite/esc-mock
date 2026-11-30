@@ -16,11 +16,14 @@ export function fitQuestionColumns(sheet: HTMLElement): number {
       if (!colWidth) return;
       col.querySelectorAll<HTMLElement>('.katex').forEach((katexEl) => {
         katexEl.style.removeProperty('font-size');
-        const container = katexEl.closest<HTMLElement>('[data-q], .math-option-cell') || col;
-        const maxAllowed = Math.max(60, (container.clientWidth || colWidth) - 6);
-        const actual = katexEl.scrollWidth;
+        const container = katexEl.closest<HTMLElement>('.math-option-cell, [data-q]') || col;
+        const maxAllowed = Math.max(56, (container.clientWidth || colWidth) - 8);
+        let actual = katexEl.scrollWidth;
+        katexEl.querySelectorAll<HTMLElement>('.sqrt, .mfrac').forEach((sub) => {
+          if (sub.scrollWidth > actual) actual = sub.scrollWidth;
+        });
         if (actual > maxAllowed && actual > 0) {
-          const ratio = Math.max(0.6, maxAllowed / actual);
+          const ratio = Math.max(0.55, maxAllowed / actual);
           katexEl.style.setProperty('font-size', `${(ratio * 100).toFixed(1)}%`, 'important');
         }
       });

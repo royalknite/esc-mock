@@ -128,19 +128,20 @@ html.dark .a4-sheet {
 }
 
 .katex {
-  font-size: 1.04em !important;
-  line-height: 1.35 !important;
+  font-size: 1.05em !important;
+  line-height: 1.38 !important;
   white-space: normal !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
   max-width: 100%;
   text-indent: 0 !important;
 }
 
-.katex .katex-html {
-  white-space: normal !important;
-}
-
+.katex .katex-html,
 .katex .katex-base {
   white-space: normal !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
 }
 
 .katex .mfrac,
@@ -148,12 +149,16 @@ html.dark .a4-sheet {
   white-space: nowrap !important;
 }
 
+.katex .hide-tail {
+  overflow: hidden !important;
+}
+
 /* Keep fraction bars and root overbars >= 1px so html2canvas and printers never drop them */
 .katex .frac-line,
 .katex .overline .overline-line,
 .katex .underline .underline-line,
 .katex .sqrt .sqrt-line {
-  border-bottom-width: max(0.05em, 1px) !important;
+  border-bottom-width: max(0.055em, 1px) !important;
   min-height: 1px !important;
 }
 
