@@ -180,6 +180,20 @@ html.dark .a4-sheet {
     padding: 0 !important;
     margin: 0 !important;
     overflow: visible !important;
+    height: auto !important;
+  }
+
+  #root,
+  #root > div,
+  main {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
   }
 
   .no-print {
@@ -187,6 +201,15 @@ html.dark .a4-sheet {
   }
 
   .print-only {
+    display: block !important;
+  }
+
+  .preview-wrapper {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    overflow: visible !important;
     display: block !important;
   }
 

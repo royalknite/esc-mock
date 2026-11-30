@@ -11,11 +11,25 @@ export interface PDFGenerationProgress {
   status: string;
 }
 
-/** True inside the Android app or on a phone/tablet browser (where window.print() does not work). */
-export function isMobileOrNative(): boolean {
-  if (Capacitor.isNativePlatform()) return true;
+export interface GeneratedPDFResult {
+  blob: Blob;
+  fileName: string;
+  savedLocation?: string;
+}
+
+/** True only inside native Capacitor Android/iOS binary (where browser window.print() does not exist). */
+export function isNativeCapacitorApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+/** True inside an Android WebView wrapper where blob: anchor downloads often fail. */
+function isAndroidWebView(): boolean {
   const ua = navigator.userAgent || '';
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return /Android/i.test(ua) && /;\s*wv\)|Version\/[\d.]+/i.test(ua);
 }
 
 function safeFileName(fileName: string): string {
@@ -36,27 +50,119 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise
+      .then((val) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(val);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
+async function fetchWithTimeout(url: string, ms = 3500): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), ms) : 0;
+  try {
+    return await fetch(url, controller ? { signal: controller.signal } : undefined);
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 /**
- * html2canvas 1.4.x cannot parse Tailwind v4's oklch/oklab declarations in
- * some WebViews. The clone callback inlines the browser's already-resolved
- * computed styles (normally rgb/px values), then removes external stylesheets.
- * This keeps the visual layout while avoiding the color-parser failure.
+ * Converts modern CSS color functions (oklch, oklab, lab, lch, color(), color-mix())
+ * that html2canvas 1.4.x cannot parse into standard rgba(...) strings using the browser's
+ * own 2D canvas color engine.
  */
-/**
- * Builds @font-face CSS with the fonts embedded as data: URIs (only the latin + devanagari
- * subsets of Inter / Noto Sans Devanagari). The html2canvas clone lives in an iframe that
- * would otherwise load fonts late or not at all, so its layout (line wrapping, word spaces)
- * differed from what is painted -> glued words, big gaps, cut questions.
- */
+let colorCtx: CanvasRenderingContext2D | null = null;
+const colorCache = new Map<string, string>();
+const UNSUPPORTED_COLOR_RE = /\b(?:oklch|oklab|lch|lab|color|color-mix)\(/i;
+
+function resolveSingleColor(token: string): string {
+  const cached = colorCache.get(token);
+  if (cached !== undefined) return cached;
+
+  if (!colorCtx) {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    colorCtx = c.getContext('2d', { willReadFrequently: true });
+  }
+  if (!colorCtx) return 'rgba(15, 23, 42, 1)';
+
+  colorCtx.clearRect(0, 0, 1, 1);
+  colorCtx.fillStyle = '#010203';
+  colorCtx.fillStyle = token;
+  colorCtx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = colorCtx.getImageData(0, 0, 1, 1).data;
+  const alpha = Number((a / 255).toFixed(3));
+  const resolved = alpha >= 0.999 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  colorCache.set(token, resolved);
+  return resolved;
+}
+
+function normalizeCssColorFunctions(value: string): string {
+  if (!UNSUPPORTED_COLOR_RE.test(value)) return value;
+
+  let out = '';
+  let i = 0;
+  while (i < value.length) {
+    const slice = value.slice(i);
+    const m = slice.match(/^(?:oklch|oklab|lch|lab|color-mix|color)\(/i);
+    if (m) {
+      let depth = 0;
+      let j = i + m[0].length - 1;
+      for (; j < value.length; j++) {
+        if (value[j] === '(') depth++;
+        else if (value[j] === ')') {
+          depth--;
+          if (depth === 0) break;
+        }
+      }
+      if (depth === 0) {
+        const fnToken = value.slice(i, j + 1);
+        out += resolveSingleColor(fnToken);
+        i = j + 1;
+        continue;
+      }
+    }
+    out += value[i];
+    i++;
+  }
+  return out;
+}
+
 let embeddedFontCssPromise: Promise<string> | null = null;
 
 function getEmbeddedFontCss(): Promise<string> {
   if (!embeddedFontCssPromise) {
-    embeddedFontCssPromise = buildEmbeddedFontCss().catch((e) => {
-      console.warn('Font embedding failed', e);
-      embeddedFontCssPromise = null; // retry next time
-      return '';
-    });
+    embeddedFontCssPromise = withTimeout(
+      buildEmbeddedFontCss().catch((e) => {
+        console.warn('Font embedding failed', e);
+        embeddedFontCssPromise = null;
+        return '';
+      }),
+      5500,
+      ''
+    );
   }
   return embeddedFontCssPromise;
 }
@@ -66,14 +172,12 @@ async function buildEmbeddedFontCss(): Promise<string> {
   const wantedSubsets = new Set(['latin', 'devanagari']);
   const blocks: string[] = [];
 
-  // 1. Collect local/same-origin @font-face rules (e.g. bundled @fontsource/noto-sans-devanagari)
   const walkLocal = (rules: CSSRuleList, baseHref: string) => {
     Array.from(rules).forEach((rule) => {
       if (typeof CSSFontFaceRule !== 'undefined' && rule instanceof CSSFontFaceRule) {
         const text = rule.cssText;
         const family = /font-family:\s*['"]?([^;'"]+)['"]?/.exec(text)?.[1] ?? '';
         if (wantedFamilies.test(family)) {
-          // Prefer woff2 when multiple formats (.woff2, .woff, .ttf) are listed to cut memory/network overhead
           const compactSrc = text.replace(/src:\s*([^;]+);/i, (full, srcList: string) => {
             const woff2Match = srcList.match(/url\([^)]*\.woff2[^)]*\)(?:\s*format\([^)]*\))?/i);
             return woff2Match ? `src: ${woff2Match[0]};` : full;
@@ -103,13 +207,14 @@ async function buildEmbeddedFontCss(): Promise<string> {
     }
   });
 
-  // 2. Also collect Google Fonts stylesheets if reachable
   const links = Array.from(
     document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="fonts.googleapis.com"]')
   );
   for (const link of links) {
     try {
-      const css = await (await fetch(link.href)).text();
+      const res = await fetchWithTimeout(link.href, 3000);
+      if (!res.ok) continue;
+      const css = await res.text();
       const re = /\/\*\s*([\w-]+)\s*\*\/\s*(@font-face\s*\{[^}]*\})/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(css)) !== null) {
@@ -119,7 +224,7 @@ async function buildEmbeddedFontCss(): Promise<string> {
         if (wantedSubsets.has(subset) && wantedFamilies.test(family)) blocks.push(block);
       }
     } catch {
-      // Ignore offline/network errors for remote Google Fonts when local fonts are present
+      // Ignore offline/network errors for remote Google Fonts
     }
   }
 
@@ -134,7 +239,7 @@ async function buildEmbeddedFontCss(): Promise<string> {
   await Promise.all(
     urls.map(async (u) => {
       try {
-        const res = await fetch(u);
+        const res = await fetchWithTimeout(u, 3500);
         if (!res.ok) return;
         const blob = await res.blob();
         const mime = blob.type || (u.endsWith('.woff2') ? 'font/woff2' : 'font/woff');
@@ -155,7 +260,6 @@ async function buildEmbeddedFontCss(): Promise<string> {
     .join('\n');
 }
 
-/** Collects @font-face rules (Hindi/English fonts) from every readable stylesheet. */
 function collectFontFaceCss(): string {
   const out: string[] = [];
   const walk = (rules: CSSRuleList) => {
@@ -171,19 +275,21 @@ function collectFontFaceCss(): string {
     try {
       walk(sheet.cssRules);
     } catch {
-      // Cross-origin stylesheet (Google Fonts link) - kept as a <link> instead.
+      // Cross-origin stylesheet
     }
   });
   return out.join('\n');
 }
 
-function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement, clonedDocument: Document, embeddedFontCss: string) {
+function inlineComputedStyles(
+  originalRoot: HTMLElement,
+  clonedRoot: HTMLElement,
+  clonedDocument: Document,
+  embeddedFontCss: string
+) {
   const originalNodes = [originalRoot, ...Array.from(originalRoot.querySelectorAll<Element>('*'))];
-  const pageScale = (originalRoot.getBoundingClientRect().width / (originalRoot.offsetWidth || 794)) || 1;
+  const pageScale = originalRoot.getBoundingClientRect().width / (originalRoot.offsetWidth || 794) || 1;
 
-  // Match source and cloned nodes by a stable temporary ID. Query order can
-  // differ in html2canvas clones, which previously caused page 2 to lose styles.
-  // One pass to index cloned nodes (was one full-page search per node = very slow/heavy on 100+ questions).
   const clonedById = new Map<string, Element>();
   clonedRoot.querySelectorAll<Element>('[data-pdf-node-id]').forEach((node) => {
     const nodeId = node.getAttribute('data-pdf-node-id');
@@ -196,10 +302,8 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
     const cloned = original === originalRoot ? clonedRoot : clonedById.get(id);
     if (!cloned) return;
 
-    // Handle KaTeX SVG elements (square roots, cube roots, tall delimiters) specially:
-    // html2canvas 1.4.x fails on KaTeX's width="400em" & viewBox="0 0 400000 ..." SVGs.
     if (original instanceof SVGElement && cloned instanceof SVGElement) {
-      const resolvedColor = window.getComputedStyle(original).color || '#0f172a';
+      const resolvedColor = normalizeCssColorFunctions(window.getComputedStyle(original).color || '#0f172a');
       if (original.tagName.toLowerCase() === 'svg') {
         const vbAttr = original.getAttribute('viewBox') || '';
         const vbParts = vbAttr.trim().split(/[\s,]+/).map(Number);
@@ -233,17 +337,19 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
     for (let p = 0; p < computed.length; p++) {
       const property = computed.item(p);
       if (!property || property.startsWith('--')) continue;
-      const value = computed.getPropertyValue(property);
-      if (!value || /\b(?:oklch|oklab)\(/i.test(value)) continue;
+      const rawValue = computed.getPropertyValue(property);
+      if (!rawValue) continue;
+      const value = UNSUPPORTED_COLOR_RE.test(rawValue)
+        ? normalizeCssColorFunctions(rawValue)
+        : rawValue;
       try {
         cloned.style.setProperty(property, value);
       } catch {
-        // Ignore CSS properties not supported by the WebView.
+        // Ignore unsupported CSS properties
       }
     }
     cloned.style.setProperty('box-sizing', 'border-box');
 
-    // Keep KaTeX fraction bars and overbars >= 1px so html2canvas never drops thin borders
     if (
       original.classList.contains('frac-line') ||
       original.classList.contains('sqrt-line') ||
@@ -257,13 +363,8 @@ function inlineComputedStyles(originalRoot: HTMLElement, clonedRoot: HTMLElement
     }
   });
 
-  // Styles are now inline as browser-resolved RGB/px values. Removing CSS
-  // avoids html2canvas parsing Tailwind v4's unsupported oklch declarations.
-  // IMPORTANT: keep the fonts in the clone, otherwise it is laid out with fallback fonts
-  // while the canvas paints with the real font -> words stick together / lines wrap wrongly.
   const fontCss = embeddedFontCss || collectFontFaceCss();
   clonedDocument.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => {
-    // If embedding failed (offline), keep the Google Fonts <link> as a fallback.
     if (!embeddedFontCss && node instanceof HTMLLinkElement && /fonts\.googleapis\.com/i.test(node.href)) return;
     node.remove();
   });
@@ -284,159 +385,242 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
 
   try {
     return await html2canvas(pageEl, {
-    scale,
-    useCORS: true,
-    allowTaint: false,
-    backgroundColor: '#ffffff',
-    logging: false,
-    width,
-    height,
-    windowWidth: Math.max(794, width),
-    windowHeight: Math.max(1123, height),
-    scrollX: 0,
-    scrollY: 0,
-    onclone: async (clonedDocument) => {
-      const clonedRoot = clonedDocument.querySelector(`[data-pdf-capture="true"]`) as HTMLElement | null;
-      if (!clonedRoot) return;
+      scale,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#ffffff',
+      logging: false,
+      width,
+      height,
+      windowWidth: Math.max(794, width),
+      windowHeight: Math.max(1123, height),
+      scrollX: 0,
+      scrollY: 0,
+      onclone: async (clonedDocument) => {
+        const clonedRoot = clonedDocument.querySelector(`[data-pdf-capture="true"]`) as HTMLElement | null;
+        if (!clonedRoot) return;
 
-      // ROOT CAUSE of squeezed words / overlapping matras / short border:
-      // the preview container has transform: scale(zoom). Inside the clone that scale
-      // shrinks text boxes (measured) while glyphs are painted at full size.
-      // Remove every ancestor transform/zoom so the page is captured at exactly 100%.
-      let ancestor: HTMLElement | null = clonedRoot.parentElement;
-      while (ancestor) {
-        ancestor.style.setProperty('transform', 'none', 'important');
-        ancestor.style.setProperty('zoom', '1', 'important');
-        ancestor.style.setProperty('transition', 'none', 'important');
-        ancestor.style.setProperty('overflow', 'visible', 'important');
-        ancestor = ancestor.parentElement;
-      }
+        let ancestor: HTMLElement | null = clonedRoot.parentElement;
+        while (ancestor) {
+          ancestor.style.setProperty('transform', 'none', 'important');
+          ancestor.style.setProperty('zoom', '1', 'important');
+          ancestor.style.setProperty('transition', 'none', 'important');
+          ancestor.style.setProperty('overflow', 'visible', 'important');
+          ancestor = ancestor.parentElement;
+        }
 
-      clonedRoot.classList.remove('hidden');
-      clonedRoot.classList.remove('print:block');
-      clonedRoot.classList.add('block');
-      clonedRoot.style.setProperty('display', 'flex', 'important');
-      clonedRoot.style.setProperty('position', 'fixed', 'important');
-      clonedRoot.style.setProperty('left', '0', 'important');
-      clonedRoot.style.setProperty('top', '0', 'important');
-      clonedRoot.style.setProperty('margin', '0', 'important');
-      clonedRoot.style.setProperty('transform', 'none', 'important');
-      clonedRoot.style.setProperty('box-shadow', 'none', 'important');
-      clonedRoot.style.setProperty('width', `${width}px`, 'important');
-      clonedRoot.style.setProperty('height', `${height}px`, 'important');
-      clonedRoot.style.setProperty('overflow', 'hidden', 'important');
+        clonedRoot.classList.remove('hidden');
+        clonedRoot.classList.remove('print:block');
+        clonedRoot.classList.add('block');
 
-      if (inlineStyles) {
+        if (inlineStyles) {
+          try {
+            inlineComputedStyles(pageEl, clonedRoot, clonedDocument, embeddedFontCss);
+          } catch (e) {
+            console.warn('inlineComputedStyles failed', e);
+          }
+        }
+
+        // Isolate the cloned A4 sheet directly on body so mobile scroll/zoom/container widths cannot clip it
+        clonedDocument.documentElement.style.cssText =
+          'margin:0 !important;padding:0 !important;width:794px !important;height:1123px !important;overflow:visible !important;background:#ffffff !important;';
+        clonedDocument.body.style.cssText =
+          'margin:0 !important;padding:0 !important;width:794px !important;height:1123px !important;overflow:visible !important;background:#ffffff !important;';
+        clonedDocument.body.replaceChildren(clonedRoot);
+
+        clonedRoot.style.setProperty('display', 'flex', 'important');
+        clonedRoot.style.setProperty('position', 'relative', 'important');
+        clonedRoot.style.setProperty('left', '0', 'important');
+        clonedRoot.style.setProperty('top', '0', 'important');
+        clonedRoot.style.setProperty('transform', 'none', 'important');
+        clonedRoot.style.setProperty('margin', '0', 'important');
+        clonedRoot.style.setProperty('box-shadow', 'none', 'important');
+        clonedRoot.style.setProperty('width', `${width}px`, 'important');
+        clonedRoot.style.setProperty('height', `${height}px`, 'important');
+        clonedRoot.style.setProperty('overflow', 'hidden', 'important');
+        clonedRoot.style.setProperty('background-color', '#ffffff', 'important');
+
+        // Center OMR circular bubble labels cleanly in html2canvas
+        clonedRoot.querySelectorAll<HTMLElement>('.rounded-full').forEach((bubble) => {
+          const rect = bubble.getBoundingClientRect();
+          const bubbleHeight = rect.height;
+          if (!bubbleHeight) return;
+          const bubbleStyle = (bubble.ownerDocument.defaultView || window).getComputedStyle(bubble);
+          const borderY =
+            (parseFloat(bubbleStyle.borderTopWidth) || 0) + (parseFloat(bubbleStyle.borderBottomWidth) || 0);
+          const fontPx = parseFloat(bubbleStyle.fontSize) || 10;
+          const innerHeight = Math.max(1, bubbleHeight - borderY - 2 * 0.32 * fontPx);
+          bubble.style.setProperty('display', 'block', 'important');
+          bubble.style.setProperty('line-height', `${innerHeight}px`, 'important');
+          bubble.style.setProperty('height', `${bubbleHeight}px`, 'important');
+          bubble.style.setProperty('padding', '0', 'important');
+          bubble.style.setProperty('margin', '0', 'important');
+          bubble.style.setProperty('text-align', 'center', 'important');
+          bubble.style.setProperty('text-indent', '0', 'important');
+          bubble.style.setProperty('white-space', 'nowrap', 'important');
+          bubble.style.setProperty('overflow', 'hidden', 'important');
+          bubble.style.setProperty('box-sizing', 'border-box', 'important');
+          bubble.style.setProperty('flex-shrink', '0', 'important');
+        });
+
         try {
-          inlineComputedStyles(pageEl, clonedRoot, clonedDocument, embeddedFontCss);
-        } catch (e) {
-          console.warn('inlineComputedStyles failed', e);
+          if (clonedDocument.fonts?.load) {
+            const sample = 'Aa Total Qs अआ कि';
+            const loads: Promise<unknown>[] = [];
+            ['Inter', 'Noto Sans Devanagari', 'KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4'].forEach(
+              (family) => {
+                [400, 700].forEach((w) => {
+                  loads.push(clonedDocument.fonts.load(`${w} 16px "${family}"`, sample).catch(() => []));
+                });
+              }
+            );
+            await withTimeout(Promise.all(loads), 2000, []);
+          }
+          if (clonedDocument.fonts?.ready) {
+            await withTimeout(clonedDocument.fonts.ready, 1500, undefined);
+          }
+        } catch {
+          // ignore font wait failure
         }
-      }
-
-      // Re-apply capture geometry after inlining computed styles.
-      clonedRoot.style.setProperty('display', 'flex', 'important');
-      clonedRoot.style.setProperty('position', 'fixed', 'important');
-      clonedRoot.style.setProperty('left', '0', 'important');
-      clonedRoot.style.setProperty('top', '0', 'important');
-      clonedRoot.style.setProperty('transform', 'none', 'important');
-      clonedRoot.style.setProperty('margin', '0', 'important');
-      clonedRoot.style.setProperty('overflow', 'hidden', 'important');
-
-      // Fix OMR bubble text only in the PDF clone. html2canvas/WebView can paint
-      // flex-centered text below the visual center even though the live preview is correct.
-      // A single-line box whose line-height equals the bubble height gives the glyph a
-      // stable vertical center in the exported raster PDF.
-      clonedRoot.querySelectorAll<HTMLElement>('.rounded-full').forEach((bubble) => {
-        const bubbleHeight = bubble.getBoundingClientRect().height;
-        if (!bubbleHeight) return;
-        // Line box must match the INNER height (minus border). html2canvas then paints the glyph
-        // about 0.32em below the true centre, so the line box is shortened by 2 x that amount to
-        // lift the text back to the exact centre of the bubble.
-        const bubbleStyle = (bubble.ownerDocument.defaultView || window).getComputedStyle(bubble);
-        const borderY =
-          (parseFloat(bubbleStyle.borderTopWidth) || 0) + (parseFloat(bubbleStyle.borderBottomWidth) || 0);
-        const fontPx = parseFloat(bubbleStyle.fontSize) || 10;
-        const innerHeight = Math.max(1, bubbleHeight - borderY - 2 * 0.32 * fontPx);
-        bubble.style.setProperty('display', 'block', 'important');
-        bubble.style.setProperty('line-height', `${innerHeight}px`, 'important');
-        bubble.style.setProperty('height', `${bubbleHeight}px`, 'important');
-        bubble.style.setProperty('padding', '0', 'important');
-        bubble.style.setProperty('margin', '0', 'important');
-        bubble.style.setProperty('text-align', 'center', 'important');
-        bubble.style.setProperty('text-indent', '0', 'important');
-        bubble.style.setProperty('white-space', 'nowrap', 'important');
-        bubble.style.setProperty('overflow', 'hidden', 'important');
-        bubble.style.setProperty('box-sizing', 'border-box', 'important');
-        bubble.style.setProperty('flex-shrink', '0', 'important');
-      });
-
-      // Wait until the fonts are really loaded inside the clone before html2canvas measures text.
-      try {
-        if (clonedDocument.fonts?.load) {
-          const sample = 'Aa Total Qs अआ कि';
-          const loads: Promise<unknown>[] = [];
-          ['Inter', 'Noto Sans Devanagari', 'KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4', 'KaTeX_AMS'].forEach((family) => {
-            [400, 500, 600, 700, 800].forEach((w) => {
-              loads.push(clonedDocument.fonts.load(`${w} 16px "${family}"`, sample).catch(() => []));
-            });
-          });
-          await Promise.all(loads);
-        }
-        if (clonedDocument.fonts?.ready) await clonedDocument.fonts.ready;
-      } catch {
-        // ignore
-      }
-    },
+      },
     });
   } finally {
     sourceNodes.forEach((node) => node.removeAttribute('data-pdf-node-id'));
   }
 }
 
-/** Tries high quality first, then lighter settings (phones can run out of memory or fail on some styles). */
+function drawWatermarkOnCanvas(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((-38 * Math.PI) / 180);
+  const fontSize = Math.round(canvas.width * 0.068);
+  ctx.font = `700 ${fontSize}px Arial, Helvetica, sans-serif`;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ENGLISH STUDY CENTRE', 0, 0);
+  ctx.restore();
+}
+
 async function captureA4Page(pageEl: HTMLElement): Promise<HTMLCanvasElement> {
-  // Dense pages (100+ questions, ~800+ elements) need much more memory: start at a lighter scale
-  // so the phone's WebView does not run out of memory and close the app.
   const isDensePage = pageEl.querySelectorAll('*').length > 600;
   const attempts: Array<[number, boolean]> = isDensePage
     ? [
         [2, true],
-        [1.7, true],
-        [1.4, true],
+        [1.6, true],
+        [1.3, true],
       ]
     : [
-        [2.5, true],
         [2.2, true],
         [1.8, true],
-        [1.5, true],
+        [1.4, true],
       ];
   let lastError: unknown;
   for (const [scale, inlineStyles] of attempts) {
     try {
       const canvas = await captureOnce(pageEl, scale, inlineStyles);
-      if (canvas.width > 0 && canvas.height > 0) return canvas;
+      if (canvas.width > 0 && canvas.height > 0) {
+        drawWatermarkOnCanvas(canvas);
+        return canvas;
+      }
       lastError = new Error('Empty canvas');
     } catch (e) {
       console.warn(`PDF capture failed (scale ${scale}, inline ${inlineStyles})`, e);
       lastError = e;
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 60));
   }
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-/** Captures every A4 sheet, including pages hidden by the preview navigator. */
+/** Triggers a direct browser download (with data-URI fallback for Android WebViews). */
+export async function triggerDirectPdfDownload(blob: Blob, fileName: string): Promise<void> {
+  const sanitized = safeFileName(fileName);
+
+  if (isAndroidWebView()) {
+    const base64 = await blobToBase64(blob);
+    const dataUri = `data:application/pdf;base64,${base64}`;
+    const link = document.createElement('a');
+    link.href = dataUri;
+    link.download = sanitized;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return;
+  }
+
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = sanitized;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  }
+}
+
+/** Shares/saves the PDF via native OS share sheet when supported (Android Chrome, iOS Safari, Capacitor). */
+export async function shareGeneratedPdf(blob: Blob, fileName: string): Promise<boolean> {
+  const sanitized = safeFileName(fileName);
+
+  if (isNativeCapacitorApp()) {
+    const base64 = await blobToBase64(blob);
+    await Filesystem.writeFile({
+      path: sanitized,
+      data: base64,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    const uriResult = await Filesystem.getUri({
+      path: sanitized,
+      directory: Directory.Cache,
+    });
+    await Share.share({
+      title: sanitized,
+      text: 'English Study Centre PDF',
+      files: [uriResult.uri],
+      dialogTitle: 'Save / Share PDF',
+    });
+    return true;
+  }
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const file = new File([blob], sanitized, { type: 'application/pdf' });
+    const canShare = !navigator.canShare || navigator.canShare({ files: [file] });
+    if (canShare) {
+      await navigator.share({
+        files: [file],
+        title: sanitized,
+      });
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Captures every A4 sheet, initiates save/download, and returns the PDF Blob for reliable retry/share UI. */
 export async function generateA4PDFFromElements(
   pageElements: HTMLElement[],
   fileName: string,
   onProgress?: (progress: PDFGenerationProgress) => void
-): Promise<void> {
+): Promise<GeneratedPDFResult> {
   if (!pageElements || pageElements.length === 0) {
     throw new Error('No page elements provided for PDF generation');
   }
 
-  if (document.fonts) await document.fonts.ready;
+  if (document.fonts?.ready) {
+    await withTimeout(document.fonts.ready, 1500, undefined);
+  }
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
@@ -457,11 +641,8 @@ export async function generateA4PDFFromElements(
         status: `Rendering page ${i + 1} of ${pageElements.length}...`,
       });
 
-      // Ensure the source node is measurable even when it is the non-selected preview page.
       pageEl.classList.remove('hidden');
       pageEl.classList.add('block');
-      // Reveal each page in place before capture; never move it off-screen.
-      // Off-screen absolute positioning caused Android WebView to lose page 2 layout.
       pageEl.style.setProperty('display', 'flex', 'important');
       pageEl.style.setProperty('position', 'relative', 'important');
       pageEl.style.setProperty('left', 'auto', 'important');
@@ -472,39 +653,21 @@ export async function generateA4PDFFromElements(
       fitQuestionColumns(pageEl);
       await new Promise((resolve) => requestAnimationFrame(resolve));
 
-      // Paint the watermark as the page background so MCQ text/options are
-      // rendered above it by html2canvas (instead of covering them afterward).
-      const watermarkSvg = `
-        <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500">
-          <text x="600" y="270" text-anchor="middle"
-            transform="rotate(-38 600 250)"
-            font-family="Arial, Helvetica, sans-serif" font-size="76" font-weight="700"
-            fill="#000000" fill-opacity="0.29">ENGLISH STUDY CENTRE</text>
-        </svg>`;
-      const watermarkUrl = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(watermarkSvg)}")`;
-      pageEl.style.setProperty('background-image', watermarkUrl, 'important');
-      pageEl.style.setProperty('background-position', 'center center', 'important');
-      pageEl.style.setProperty('background-repeat', 'no-repeat', 'important');
-      pageEl.style.setProperty('background-size', '88% auto', 'important');
-
       let canvas: HTMLCanvasElement;
       try {
         canvas = await captureA4Page(pageEl);
       } finally {
-        // Must be removed right after each page, otherwise page 2 captures page 1's marker.
         pageEl.removeAttribute('data-pdf-capture');
       }
+
       const imgData = canvas.toDataURL('image/jpeg', 0.92);
-      // Release the big bitmap right away (important on phones with limited memory).
       canvas.width = 0;
       canvas.height = 0;
 
       if (i > 0) pdf.addPage('a4', 'portrait');
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
 
-      // Give the WebView a moment to free memory before the next page.
-      await new Promise((resolve) => setTimeout(resolve, 150));
-
+      await new Promise((resolve) => setTimeout(resolve, 120));
     }
   } finally {
     originalStyles.forEach(({ el, style, className }) => {
@@ -520,17 +683,14 @@ export async function generateA4PDFFromElements(
   onProgress?.({
     currentPage: pageElements.length,
     totalPages: pageElements.length,
-    status: 'Saving PDF...',
+    status: 'Preparing PDF file...',
   });
 
   const sanitizedName = safeFileName(fileName);
   const blob = pdf.output('blob');
 
-  // Android app: save the PDF straight into the phone's Documents folder.
-  // If the phone blocks that, fall back to the share/save sheet.
-  if (Capacitor.isNativePlatform()) {
+  if (isNativeCapacitorApp()) {
     const base64 = await blobToBase64(blob);
-
     try {
       await Filesystem.writeFile({
         path: sanitizedName,
@@ -538,8 +698,11 @@ export async function generateA4PDFFromElements(
         directory: Directory.Documents,
         recursive: true,
       });
-      alert(`PDF download ho gayi: Documents/${sanitizedName}`);
-      return;
+      return {
+        blob,
+        fileName: sanitizedName,
+        savedLocation: `Documents/${sanitizedName}`,
+      };
     } catch (saveErr) {
       console.warn('Direct save to Documents failed, using share sheet', saveErr);
     }
@@ -550,45 +713,61 @@ export async function generateA4PDFFromElements(
       directory: Directory.Cache,
       recursive: true,
     });
-
     const uriResult = await Filesystem.getUri({
       path: sanitizedName,
       directory: Directory.Cache,
     });
-
     const canShare = await Share.canShare();
-    if (!canShare.value) {
-      throw new Error('Unable to save PDF on this device.');
+    if (canShare.value) {
+      await Share.share({
+        title: sanitizedName,
+        text: 'English Study Centre PDF',
+        files: [uriResult.uri],
+        dialogTitle: 'Save PDF',
+      });
     }
-
-    await Share.share({
-      title: sanitizedName,
-      text: 'English Study Centre PDF',
-      files: [uriResult.uri],
-      dialogTitle: 'Save PDF',
-    });
-    return;
+    return {
+      blob,
+      fileName: sanitizedName,
+      savedLocation: 'Shared via Android',
+    };
   }
 
-  // Normal browser download.
-  const blobUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = sanitizedName;
-    link.rel = 'noopener';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-  }
+  // Trigger automatic download immediately on browsers (user also gets Save/Share ready buttons if mobile blocks async click)
+  await triggerDirectPdfDownload(blob, sanitizedName);
+  return { blob, fileName: sanitizedName };
 }
 
-/** Direct print trigger for browser native high-fidelity print dialog. */
-export function printElementContainer(containerId: string): void {
+/** Direct print trigger: fits all pages (including page 2+) before opening browser print dialog. */
+export function printElementContainer(containerId: string): boolean {
   const container = document.getElementById(containerId);
-  if (!container) return;
+  if (!container) return false;
+
+  const sheets = Array.from(container.querySelectorAll<HTMLElement>('.a4-sheet'));
+  const restore: Array<{ el: HTMLElement; className: string | null; style: string | null }> = [];
+
+  try {
+    sheets.forEach((sheet) => {
+      restore.push({
+        el: sheet,
+        className: sheet.getAttribute('class'),
+        style: sheet.getAttribute('style'),
+      });
+      if (sheet.classList.contains('hidden')) {
+        sheet.classList.remove('hidden');
+        sheet.style.setProperty('display', 'flex', 'important');
+      }
+      fitQuestionColumns(sheet);
+    });
+  } finally {
+    restore.forEach(({ el, className, style }) => {
+      if (className === null) el.removeAttribute('class');
+      else el.setAttribute('class', className);
+      if (style === null) el.removeAttribute('style');
+      else el.setAttribute('style', style);
+    });
+  }
+
   window.print();
+  return true;
 }

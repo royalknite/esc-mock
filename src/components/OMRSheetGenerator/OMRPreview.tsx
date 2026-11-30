@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { OMRSettings } from '../../types';
 import { Printer, ZoomIn, ZoomOut, ChevronLeft, ChevronRight, FileDown, CheckCircle2 } from 'lucide-react';
-import { generateA4PDFFromElements, PDFGenerationProgress, printElementContainer, isMobileOrNative } from '../../utils/pdfGenerator';
+import {
+  generateA4PDFFromElements,
+  GeneratedPDFResult,
+  PDFGenerationProgress,
+  printElementContainer,
+  isNativeCapacitorApp,
+} from '../../utils/pdfGenerator';
+import { PdfStatusBanner } from '../common/PdfStatusBanner';
 
 interface OMRPreviewProps {
   settings: OMRSettings;
@@ -13,6 +20,8 @@ export const OMRPreview: React.FC<OMRPreviewProps> = ({ settings }) => {
   const [currentPageIndex, setCurrentPageIndex] = useState<number>(0);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<PDFGenerationProgress | null>(null);
+  const [readyPdf, setReadyPdf] = useState<GeneratedPDFResult | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,29 +92,32 @@ export const OMRPreview: React.FC<OMRPreviewProps> = ({ settings }) => {
   }
 
   const handleDownloadPDF = async () => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || isGeneratingPDF) return;
     try {
+      setPdfError(null);
+      setReadyPdf(null);
       setIsGeneratingPDF(true);
       const pageElements = Array.from(
         containerRef.current.querySelectorAll('.a4-sheet')
       ) as HTMLElement[];
 
       const fileName = `OMR_Answer_Sheet_${settings.startNumber}_to_${settings.endNumber}`;
-      await generateA4PDFFromElements(pageElements, fileName, (progress) => {
+      const result = await generateA4PDFFromElements(pageElements, fileName, (progress) => {
         setPdfProgress(progress);
       });
+      setReadyPdf(result);
     } catch (err) {
       console.error('Error generating OMR PDF:', err);
-      alert('Failed to generate OMR PDF. Please try again or use the Print button.');
+      setPdfError(err instanceof Error ? err.message : 'Failed to generate OMR PDF. Please try again.');
     } finally {
       setIsGeneratingPDF(false);
       setPdfProgress(null);
     }
   };
 
-  // Phone / Android app: browser print dialog does not work, so Print also saves the PDF.
   const handlePrint = () => {
-    if (isMobileOrNative()) {
+    setPdfError(null);
+    if (isNativeCapacitorApp()) {
       if (!isGeneratingPDF) handleDownloadPDF();
       return;
     }
@@ -213,10 +225,17 @@ export const OMRPreview: React.FC<OMRPreviewProps> = ({ settings }) => {
         </div>
       )}
 
+      <PdfStatusBanner
+        readyPdf={readyPdf}
+        errorMsg={pdfError}
+        onDismissReady={() => setReadyPdf(null)}
+        onDismissError={() => setPdfError(null)}
+      />
+
       {/* Canvas / OMR Preview Container */}
       <div
         ref={wrapperRef}
-        className="w-full overflow-x-auto pb-6 pt-2 flex justify-center bg-slate-200/60 rounded-2xl p-2 sm:p-6 border border-slate-300"
+        className="preview-wrapper w-full overflow-x-auto pb-6 pt-2 flex justify-center bg-slate-200/60 rounded-2xl p-2 sm:p-6 border border-slate-300"
       >
         <div
           className="preview-scale-box mx-auto shrink-0"

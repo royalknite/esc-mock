@@ -1,8 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Upload, Download, Printer } from 'lucide-react';
-import { generateA4PDFFromElements, PDFGenerationProgress, printElementContainer, isMobileOrNative } from '../../utils/pdfGenerator';
+import {
+  generateA4PDFFromElements,
+  GeneratedPDFResult,
+  PDFGenerationProgress,
+  printElementContainer,
+  isNativeCapacitorApp,
+} from '../../utils/pdfGenerator';
 import { HindiTextInput } from '../common/HindiTextInput';
 import { MathText } from '../../utils/mathRenderer';
+import { PdfStatusBanner } from '../common/PdfStatusBanner';
 
 const CHARS_PER_PAGE = 2600;
 function splitIntoPages(text: string): string[] {
@@ -27,6 +34,8 @@ export const DocumentPaper: React.FC = () => {
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<PDFGenerationProgress | null>(null);
+  const [readyPdf, setReadyPdf] = useState<GeneratedPDFResult | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [fitScale, setFitScale] = useState(0.9);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -55,25 +64,29 @@ export const DocumentPaper: React.FC = () => {
   const readFile = (file?: File) => {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.txt')) {
-      alert('Please upload a .txt file.');
+      setPdfError('Please upload a .txt file.');
       return;
     }
+    setPdfError(null);
     const reader = new FileReader();
     reader.onload = () => { setContent(String(reader.result || '')); setFileName(file.name); };
-    reader.onerror = () => alert('TXT file could not be read.');
+    reader.onerror = () => setPdfError('TXT file could not be read.');
     reader.readAsText(file, 'UTF-8');
   };
 
   const download = async () => {
-    if (!content.trim() || !previewRef.current) { alert('पहले TXT फाइल अपलोड करें।'); return; }
+    if (!content.trim() || !previewRef.current) { setPdfError('पहले TXT फाइल अपलोड या टेक्स्ट पेस्ट करें।'); return; }
+    setPdfError(null);
+    setReadyPdf(null);
     setBusy(true);
     try {
       const elements = Array.from(previewRef.current.querySelectorAll<HTMLElement>('.document-a4-page'));
       const safeTitle = (title || 'Question_Paper').replace(/[^\w\- ]/g, '').trim().replace(/\s+/g, '_');
-      await generateA4PDFFromElements(elements, `${safeTitle || 'Question_Paper'}.pdf`, setProgress);
+      const result = await generateA4PDFFromElements(elements, `${safeTitle || 'Question_Paper'}.pdf`, setProgress);
+      setReadyPdf(result);
     } catch (error) {
       console.error(error);
-      alert('PDF नहीं बन पाया। Browser में Print → Save as PDF इस्तेमाल करें।');
+      setPdfError(error instanceof Error ? error.message : 'PDF नहीं बन पाया। Print विकल्प का उपयोग करें।');
     } finally { setBusy(false); setProgress(null); }
   };
 
@@ -130,7 +143,8 @@ export const DocumentPaper: React.FC = () => {
           <div className="flex gap-2">
             <button
               onClick={() => {
-                if (isMobileOrNative()) {
+                setPdfError(null);
+                if (isNativeCapacitorApp()) {
                   if (!busy) download();
                 } else {
                   printElementContainer('document-paper-preview');
@@ -152,7 +166,13 @@ export const DocumentPaper: React.FC = () => {
         </div>
         {progress && <p className="text-xs text-blue-800">{progress.status}</p>}
       </section>
-      <div ref={wrapperRef} className="w-full overflow-x-auto rounded-2xl bg-slate-200 p-2 sm:p-5 flex justify-center">
+      <PdfStatusBanner
+        readyPdf={readyPdf}
+        errorMsg={pdfError}
+        onDismissReady={() => setReadyPdf(null)}
+        onDismissError={() => setPdfError(null)}
+      />
+      <div ref={wrapperRef} className="preview-wrapper w-full overflow-x-auto rounded-2xl bg-slate-200 p-2 sm:p-5 flex justify-center">
         <div
           className="preview-scale-box mx-auto shrink-0"
           style={{

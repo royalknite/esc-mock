@@ -1,9 +1,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Question, PaperSettings } from '../../types';
 import { Download, Printer, ZoomIn, ZoomOut, Maximize2, ChevronLeft, ChevronRight, FileDown, CheckCircle } from 'lucide-react';
-import { generateA4PDFFromElements, PDFGenerationProgress, printElementContainer, isMobileOrNative } from '../../utils/pdfGenerator';
+import {
+  generateA4PDFFromElements,
+  GeneratedPDFResult,
+  PDFGenerationProgress,
+  printElementContainer,
+  isNativeCapacitorApp,
+} from '../../utils/pdfGenerator';
 import { fitAllPages } from '../../utils/fitPage';
 import { MathText, hasMathSyntax } from '../../utils/mathRenderer';
+import { PdfStatusBanner } from '../common/PdfStatusBanner';
 
 interface PaperPreviewProps {
   questions: Question[];
@@ -16,6 +23,8 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
   const [currentPageIndex, setCurrentPageIndex] = useState<number>(0);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState<boolean>(false);
   const [pdfProgress, setPdfProgress] = useState<PDFGenerationProgress | null>(null);
+  const [readyPdf, setReadyPdf] = useState<GeneratedPDFResult | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -87,33 +96,36 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
 
   // Handle PDF Generation
   const handleDownloadPDF = async () => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || isGeneratingPDF) return;
     try {
+      setPdfError(null);
+      setReadyPdf(null);
       setIsGeneratingPDF(true);
       const pageElements = Array.from(
         containerRef.current.querySelectorAll('.a4-sheet')
       ) as HTMLElement[];
 
       const fileName = `${settings.instituteName.replace(/\s+/g, '_')}_${settings.subject}_${settings.format}Q_Paper`;
-      await generateA4PDFFromElements(pageElements, fileName, (progress) => {
+      const result = await generateA4PDFFromElements(pageElements, fileName, (progress) => {
         setPdfProgress(progress);
       });
+      setReadyPdf(result);
     } catch (err) {
       console.error('Error generating PDF:', err);
-      alert(`PDF nahi ban payi.\nError: ${err instanceof Error ? err.message : String(err)}`);
+      setPdfError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsGeneratingPDF(false);
       setPdfProgress(null);
     }
   };
 
-  // Phone / Android app: browser print dialog does not work, so Print also saves the PDF.
+  // Native Capacitor Android app uses PDF generation; browsers (including Mobile Chrome) open native print dialog
   const handlePrint = () => {
-    if (isMobileOrNative()) {
+    setPdfError(null);
+    if (isNativeCapacitorApp()) {
       handleDownloadPDF();
       return;
     }
-    fitAllPages(containerRef.current);
     printElementContainer('paper-preview-container');
   };
 
@@ -224,10 +236,17 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
         </div>
       )}
 
+      <PdfStatusBanner
+        readyPdf={readyPdf}
+        errorMsg={pdfError}
+        onDismissReady={() => setReadyPdf(null)}
+        onDismissError={() => setPdfError(null)}
+      />
+
       {/* Canvas / Paper Container */}
       <div
         ref={wrapperRef}
-        className="w-full overflow-x-auto pb-6 pt-2 flex justify-center bg-slate-200/60 rounded-2xl p-2 sm:p-6 border border-slate-300"
+        className="preview-wrapper w-full overflow-x-auto pb-6 pt-2 flex justify-center bg-slate-200/60 rounded-2xl p-2 sm:p-6 border border-slate-300"
       >
         <div
           className="preview-scale-box mx-auto shrink-0"
