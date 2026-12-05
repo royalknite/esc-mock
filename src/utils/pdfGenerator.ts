@@ -168,7 +168,7 @@ function getEmbeddedFontCss(): Promise<string> {
 }
 
 async function buildEmbeddedFontCss(): Promise<string> {
-  const wantedFamilies = /Inter|Noto Sans Devanagari|KaTeX_/;
+  const wantedFamilies = /Inter|Montserrat|Noto Sans Devanagari|KaTeX_/;
   const wantedSubsets = new Set(['latin', 'devanagari']);
   const blocks: string[] = [];
 
@@ -699,9 +699,9 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
           if (clonedDocument.fonts?.load) {
             const sample = 'Aa Total Qs अआ कि';
             const loads: Promise<unknown>[] = [];
-            ['Inter', 'Noto Sans Devanagari', 'KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4'].forEach(
+            ['Inter', 'Montserrat', 'Noto Sans Devanagari', 'KaTeX_Main', 'KaTeX_Math', 'KaTeX_Size1', 'KaTeX_Size2', 'KaTeX_Size3', 'KaTeX_Size4'].forEach(
               (family) => {
-                [400, 700].forEach((w) => {
+                [400, 700, 800].forEach((w) => {
                   loads.push(clonedDocument.fonts.load(`${w} 16px "${family}"`, sample).catch(() => []));
                 });
               }
@@ -773,22 +773,6 @@ async function captureOnce(pageEl: HTMLElement, scale: number, inlineStyles: boo
   }
 }
 
-function drawWatermarkOnCanvas(canvas: HTMLCanvasElement) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.save();
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((-38 * Math.PI) / 180);
-  const fontSize = Math.round(canvas.width * 0.068);
-  ctx.font = `700 ${fontSize}px Arial, Helvetica, sans-serif`;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('ENGLISH STUDY CENTRE', 0, 0);
-  ctx.restore();
-}
-
 async function captureA4Page(pageEl: HTMLElement): Promise<HTMLCanvasElement> {
   const isDensePage = pageEl.querySelectorAll('*').length > 600;
   const attempts: Array<[number, boolean]> = isDensePage
@@ -807,7 +791,6 @@ async function captureA4Page(pageEl: HTMLElement): Promise<HTMLCanvasElement> {
     try {
       const canvas = await captureOnce(pageEl, scale, inlineStyles);
       if (canvas.width > 0 && canvas.height > 0) {
-        drawWatermarkOnCanvas(canvas);
         return canvas;
       }
       lastError = new Error('Empty canvas');

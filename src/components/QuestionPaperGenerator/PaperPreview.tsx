@@ -285,10 +285,47 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
                     boxSizing: 'border-box',
                     overflow: 'hidden',
                     backgroundColor: '#ffffff',
+                    position: 'relative',
                   }}
                 >
-                  {/* Top Section: Header */}
-                  <div className="flex flex-col" style={{ flex: '1 1 0', minHeight: 0 }}>
+                  {/* Subtle light background watermark strictly behind questions (z-0) */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      zIndex: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      pointerEvents: 'none',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        transform: 'rotate(-36deg)',
+                        fontFamily: "'Montserrat', 'Inter', sans-serif",
+                        fontSize: '50px',
+                        fontWeight: 800,
+                        lineHeight: 1.15,
+                        letterSpacing: '0.06em',
+                        color: 'rgba(0, 0, 0, 0.17)',
+                        textTransform: 'uppercase',
+                        whiteSpace: 'nowrap',
+                        userSelect: 'none',
+                      }}
+                    >
+                      {settings.instituteName || 'ENGLISH STUDY CENTRE'}
+                    </span>
+                  </div>
+
+                  {/* Top Section: Header & Questions (above watermark at z-10) */}
+                  <div className="flex flex-col relative z-10" style={{ flex: '1 1 0', minHeight: 0 }}>
                     {/* Institute Master Header (Matching Item 7 Reference) */}
                     <div className="border-b-2 border-slate-900 pb-2 mb-2">
                       <div className="grid grid-cols-3 items-center gap-2">
@@ -423,7 +460,7 @@ export const PaperPreview: React.FC<PaperPreviewProps> = ({ questions, settings 
                 </div>
 
                 {/* Bottom Footer Section */}
-                <div className="border-t border-slate-300 pt-1.5 mt-auto flex items-center justify-between text-[10px] text-slate-600 font-hindi">
+                <div className="border-t border-slate-300 pt-1.5 mt-auto flex items-center justify-between text-[10px] text-slate-600 font-hindi relative z-10">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-blue-900 uppercase">
                       {settings.instituteName}

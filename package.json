@@ -15,6 +15,7 @@
     "@capacitor/core": "^7.4.3",
     "@capacitor/filesystem": "^7.1.9",
     "@capacitor/share": "^7.0.2",
+    "@fontsource/montserrat": "^5.3.0",
     "@fontsource/noto-sans-devanagari": "^5.3.0",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",

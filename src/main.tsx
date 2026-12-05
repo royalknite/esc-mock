@@ -4,6 +4,8 @@ import '@fontsource/noto-sans-devanagari/500.css';
 import '@fontsource/noto-sans-devanagari/600.css';
 import '@fontsource/noto-sans-devanagari/700.css';
 import '@fontsource/noto-sans-devanagari/800.css';
+import '@fontsource/montserrat/700.css';
+import '@fontsource/montserrat/800.css';
 import 'katex/dist/katex.min.css';
 import App from './App.tsx';
 import './index.css';
