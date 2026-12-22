@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Upload, Download, Printer } from 'lucide-react';
+import { FileText, Upload, Download, Printer, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
   generateA4PDFFromElements,
   GeneratedPDFResult,
@@ -19,6 +19,57 @@ const PAGE_PAD_Y = 38;
 const BODY_WIDTH = A4_WIDTH - PAGE_PAD_X * 2; // 698px
 const DEFAULT_PAGE1_MAX_BODY_H = 925;
 const DEFAULT_NEXT_MAX_BODY_H = 1005;
+const DEFAULT_TEXT_SIZE_LEVEL = 22; // ~13.5px (3.6mm) — matches original default
+const PX_PER_MM = 96 / 25.4;
+
+const STORAGE_KEY_DOC_SETTINGS = 'esc_doc_paper_settings_v1';
+
+interface TextSizeMetrics {
+  level: number;
+  fontSizePx: number;
+  fontSizeMm: number;
+  lineHeight: number;
+  blockGapPx: number;
+  blankHeightPx: number;
+  subLineGapPx: number;
+}
+
+function getTextSizeMetrics(level: number): TextSizeMetrics {
+  const clamped = Math.min(100, Math.max(1, Math.round(level) || DEFAULT_TEXT_SIZE_LEVEL));
+  // Maps 1–100 smoothly to 9px–30px (2.4mm–7.9mm) so level 22 ≈ 13.5px default and higher values fill A4 pages cleanly
+  const fontSizePx = Number((9 + ((clamped - 1) / 99) * 21).toFixed(2));
+  const fontSizeMm = Number((fontSizePx / PX_PER_MM).toFixed(1));
+  const lineHeight = 1.52;
+  const blockGapPx = Math.max(4, Math.round(fontSizePx * 0.44));
+  const blankHeightPx = Math.max(6, Math.round(fontSizePx * 0.6));
+  const subLineGapPx = Math.max(2, Math.round(fontSizePx * 0.22));
+  return {
+    level: clamped,
+    fontSizePx,
+    fontSizeMm,
+    lineHeight,
+    blockGapPx,
+    blankHeightPx,
+    subLineGapPx,
+  };
+}
+
+interface SavedDocSettings {
+  className?: string;
+  session?: string;
+  textSize?: number;
+}
+
+function loadSavedDocSettings(): SavedDocSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_DOC_SETTINGS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 export interface DocBlock {
   id: string;
@@ -187,11 +238,17 @@ export function paginateDocBlocks(
   blocks: DocBlock[],
   heightsById?: Map<string, number>,
   page1MaxBodyH = DEFAULT_PAGE1_MAX_BODY_H,
-  nextMaxBodyH = DEFAULT_NEXT_MAX_BODY_H
+  nextMaxBodyH = DEFAULT_NEXT_MAX_BODY_H,
+  metrics?: TextSizeMetrics
 ): DocPage[] {
   if (blocks.length === 0) {
     return [{ blocks: [], charCount: 0 }];
   }
+
+  const lineH = metrics ? metrics.fontSizePx * metrics.lineHeight : 21.5;
+  const blankH = metrics ? metrics.blankHeightPx : 8;
+  const blockGap = metrics ? metrics.blockGapPx : 6;
+  const charsPerLine = metrics ? Math.max(28, Math.round(86 * (13.5 / metrics.fontSizePx))) : 86;
 
   const pages: DocPage[] = [];
   let currentBlocks: DocBlock[] = [];
@@ -223,10 +280,11 @@ export function paginateDocBlocks(
       measuredH !== undefined
         ? measuredH
         : block.isBlank
-        ? 8
+        ? blankH
         : block.text
             .split('\n')
-            .reduce((h, ln) => h + Math.max(1, Math.ceil(Math.max(1, ln.length) / 86)) * 21.5, 0) + 6;
+            .reduce((h, ln) => h + Math.max(1, Math.ceil(Math.max(1, ln.length) / charsPerLine)) * lineH, 0) +
+          blockGap;
 
     // +1 accounts for the '\n' line break before this block when not the first block on the page
     const addedChars = (currentBlocks.length > 0 ? 1 : 0) + (block.isBlank ? 0 : block.text.length);
@@ -254,7 +312,7 @@ export function paginateDocBlocks(
  * Renders a line block with bold dark-blue question numbering ("प्रश्न 1:", "Q1.", "1.")
  * matching the English Study Centre worksheet style.
  */
-function renderFormattedBlock(text: string): React.ReactNode {
+function renderFormattedBlock(text: string, subLineGapPx = 3): React.ReactNode {
   const lines = text.split('\n');
   return lines.map((line, i) => {
     const match = line.match(/^(\s*)(प्रश्न\s*[0-9०-९]+\s*[:.)\-–—]?|Q(?:uestion)?\.?\s*(?:No\.?\s*)?\d+\s*[:.)\-–—]?|\d{1,4}\s*[:.)])(\s*)(.*)$/i);
@@ -265,7 +323,7 @@ function renderFormattedBlock(text: string): React.ReactNode {
           whiteSpace: 'pre-wrap',
           tabSize: 6,
           overflowWrap: 'break-word',
-          marginBottom: i < lines.length - 1 ? '3px' : undefined,
+          marginBottom: i < lines.length - 1 ? `${subLineGapPx}px` : undefined,
         }}
       >
         {match ? (
@@ -284,10 +342,18 @@ function renderFormattedBlock(text: string): React.ReactNode {
 }
 
 export const DocumentPaper: React.FC = () => {
+  const savedDoc = useMemo(() => loadSavedDocSettings(), []);
+
   const [instituteName, setInstituteName] = useState('ENGLISH STUDY CENTRE');
   const [instituteSub, setInstituteSub] = useState('AKASHI SASARAM • Mob: 7050492611');
   const [title, setTitle] = useState('SUBJECT - MATHEMATICS CLASS 10');
   const [subject, setSubject] = useState('');
+  const [className, setClassName] = useState(savedDoc.className ?? '10');
+  const [session, setSession] = useState(savedDoc.session ?? '2026-27');
+  const [textSize, setTextSize] = useState<number>(() => {
+    const v = Number(savedDoc.textSize);
+    return Number.isFinite(v) && v >= 1 && v <= 100 ? Math.round(v) : DEFAULT_TEXT_SIZE_LEVEL;
+  });
   const [content, setContent] = useState('');
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -304,6 +370,19 @@ export const DocumentPaper: React.FC = () => {
   const measurerRef = useRef<HTMLDivElement>(null);
   const measurerHeaderRef = useRef<HTMLElement>(null);
 
+  const textMetrics = useMemo(() => getTextSizeMetrics(textSize), [textSize]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_DOC_SETTINGS,
+        JSON.stringify({ className, session, textSize: textMetrics.level })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [className, session, textMetrics.level]);
+
   const blocks = useMemo(() => buildDocBlocks(content), [content]);
   const normalizedLen = useMemo(
     () => content.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').length,
@@ -311,11 +390,11 @@ export const DocumentPaper: React.FC = () => {
   );
 
   const pages = useMemo(
-    () => paginateDocBlocks(blocks, measuredHeights, page1MaxBodyH, nextMaxBodyH),
-    [blocks, measuredHeights, page1MaxBodyH, nextMaxBodyH]
+    () => paginateDocBlocks(blocks, measuredHeights, page1MaxBodyH, nextMaxBodyH, textMetrics),
+    [blocks, measuredHeights, page1MaxBodyH, nextMaxBodyH, textMetrics]
   );
 
-  // Measure exact rendered block heights (Devanagari + KaTeX equations + line breaks)
+  // Measure exact rendered block heights (Devanagari + KaTeX equations + line breaks + user text size)
   useLayoutEffect(() => {
     const measureEl = measurerRef.current;
     if (!measureEl) return;
@@ -323,16 +402,18 @@ export const DocumentPaper: React.FC = () => {
     const runMeasure = () => {
       const headerH = measurerHeaderRef.current?.offsetHeight || 68;
       // Page 1 has full header + bottom margin (~14px) + footer (~34px); Page 2+ has clean top + footer (~34px)
-      const p1Max = Math.max(760, A4_HEIGHT - PAGE_PAD_Y * 2 - headerH - 50);
-      const pNMax = Math.max(840, A4_HEIGHT - PAGE_PAD_Y * 2 - 42);
+      const p1Max = Math.max(720, A4_HEIGHT - PAGE_PAD_Y * 2 - headerH - 50);
+      const pNMax = Math.max(820, A4_HEIGHT - PAGE_PAD_Y * 2 - 42);
 
       const nextMap = new Map<string, number>();
       measureEl.querySelectorAll<HTMLElement>('[data-doc-block-id]').forEach((el) => {
         const id = el.getAttribute('data-doc-block-id');
         if (id) {
-          // Add the block bottom gap (6px for questions, 0 for blank spacer)
           const isBlank = el.getAttribute('data-doc-blank') === 'true';
-          nextMap.set(id, Math.ceil(el.getBoundingClientRect().height) + (isBlank ? 0 : 6));
+          nextMap.set(
+            id,
+            Math.ceil(el.getBoundingClientRect().height) + (isBlank ? 0 : textMetrics.blockGapPx)
+          );
         }
       });
 
@@ -352,7 +433,7 @@ export const DocumentPaper: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [blocks, instituteName, instituteSub, title, subject]);
+  }, [blocks, instituteName, instituteSub, title, subject, className, session, textMetrics]);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -470,6 +551,99 @@ export const DocumentPaper: React.FC = () => {
               placeholder="अध्याय 4 : द्विघात समीकरण (Quadratic Equations)"
             />
           </label>
+          <label className="text-xs font-bold text-slate-700">
+            Class
+            <HindiTextInput
+              value={className}
+              onValueChange={setClassName}
+              className="mt-1 w-full rounded-lg border p-2 text-sm font-normal"
+              placeholder="e.g. 10 / 12"
+            />
+          </label>
+          <label className="text-xs font-bold text-slate-700">
+            Session
+            <HindiTextInput
+              value={session}
+              onValueChange={setSession}
+              className="mt-1 w-full rounded-lg border p-2 text-sm font-normal"
+              placeholder="e.g. 2026-27"
+            />
+          </label>
+        </div>
+
+        {/* Text Size Adjust Control (1–100) */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold text-slate-800 block">
+                Text Size Adjust (1–100)
+              </span>
+              <span className="text-[11px] text-slate-500 font-hindi">
+                पेज में जगह बचने पर टेक्स्ट छोटा या बड़ा करें
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg tabular-nums">
+                {textMetrics.level} • {textMetrics.fontSizePx.toFixed(1)}px ({textMetrics.fontSizeMm.toFixed(1)}mm)
+              </span>
+              {textMetrics.level !== DEFAULT_TEXT_SIZE_LEVEL && (
+                <button
+                  type="button"
+                  onClick={() => setTextSize(DEFAULT_TEXT_SIZE_LEVEL)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg px-2 py-1 cursor-pointer"
+                  title="Reset to default size"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTextSize((prev) => Math.max(1, prev - 2))}
+              className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
+              aria-label="Decrease text size"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <input
+              type="range"
+              min={1}
+              max={100}
+              step={1}
+              value={textMetrics.level}
+              onChange={(e) => setTextSize(Number(e.target.value))}
+              className="flex-1 accent-blue-900 cursor-pointer h-2"
+              aria-label="Text size scale from 1 to 100"
+            />
+            <button
+              type="button"
+              onClick={() => setTextSize((prev) => Math.min(100, prev + 2))}
+              className="w-8 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
+              aria-label="Increase text size"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={textSize}
+              onChange={(e) => {
+                const raw = parseInt(e.target.value, 10);
+                if (Number.isNaN(raw)) {
+                  setTextSize(1);
+                } else {
+                  setTextSize(Math.min(100, Math.max(1, raw)));
+                }
+              }}
+              className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-xs font-bold tabular-nums shrink-0"
+              aria-label="Exact text size value 1 to 100"
+            />
+          </div>
         </div>
 
         <label className="flex items-center justify-center gap-2 border-2 border-dashed border-blue-300 bg-blue-50 rounded-xl p-5 cursor-pointer text-blue-900 font-bold text-sm">
@@ -535,7 +709,7 @@ export const DocumentPaper: React.FC = () => {
         onDismissError={() => setPdfError(null)}
       />
 
-      {/* Hidden exact-width A4 measurer (matches Page 1 header + 13.5px body + KaTeX equations) */}
+      {/* Hidden exact-width A4 measurer (matches Page 1 header + dynamic body size + KaTeX equations) */}
       <div
         aria-hidden="true"
         className="no-print"
@@ -570,15 +744,28 @@ export const DocumentPaper: React.FC = () => {
                 {subject}
               </div>
             )}
+            {(className.trim() || session.trim()) && (
+              <div className="text-[11px] font-bold text-slate-700 mt-0.5 font-hindi" lang="hi" dir="auto">
+                {className.trim() && <span>Class: {className.trim()}</span>}
+                {className.trim() && session.trim() && <span className="mx-1.5 text-slate-400">•</span>}
+                {session.trim() && <span>Session: {session.trim()}</span>}
+              </div>
+            )}
           </div>
         </header>
 
         <div
           ref={measurerRef}
-          className="text-[13.5px] leading-[1.55] text-slate-900 font-hindi"
+          className="text-slate-900 font-hindi"
           lang="hi"
           dir="auto"
-          style={{ width: `${BODY_WIDTH}px`, overflowWrap: 'break-word', wordBreak: 'normal' }}
+          style={{
+            width: `${BODY_WIDTH}px`,
+            fontSize: `${textMetrics.fontSizePx}px`,
+            lineHeight: textMetrics.lineHeight,
+            overflowWrap: 'break-word',
+            wordBreak: 'normal',
+          }}
         >
           {blocks.map((b) => (
             <div
@@ -586,11 +773,11 @@ export const DocumentPaper: React.FC = () => {
               data-doc-block-id={b.id}
               data-doc-blank={b.isBlank ? 'true' : 'false'}
               style={{
-                minHeight: b.isBlank ? '8px' : undefined,
-                marginBottom: b.isBlank ? 0 : '6px',
+                minHeight: b.isBlank ? `${textMetrics.blankHeightPx}px` : undefined,
+                marginBottom: b.isBlank ? 0 : `${textMetrics.blockGapPx}px`,
               }}
             >
-              {b.isBlank ? '\u00A0' : renderFormattedBlock(b.text)}
+              {b.isBlank ? '\u00A0' : renderFormattedBlock(b.text, textMetrics.subLineGapPx)}
             </div>
           ))}
         </div>
@@ -655,15 +842,26 @@ export const DocumentPaper: React.FC = () => {
                             {subject}
                           </div>
                         )}
+                        {(className.trim() || session.trim()) && (
+                          <div className="text-[11px] font-bold text-slate-700 mt-0.5 font-hindi" lang="hi" dir="auto">
+                            {className.trim() && <span>Class: {className.trim()}</span>}
+                            {className.trim() && session.trim() && (
+                              <span className="mx-1.5 text-slate-400">•</span>
+                            )}
+                            {session.trim() && <span>Session: {session.trim()}</span>}
+                          </div>
+                        )}
                       </div>
                     </header>
                   )}
 
                   <div
-                    className="flex-1 min-h-0 text-[13.5px] leading-[1.55] text-slate-900 font-hindi"
+                    className="flex-1 min-h-0 text-slate-900 font-hindi"
                     lang="hi"
                     dir="auto"
                     style={{
+                      fontSize: `${textMetrics.fontSizePx}px`,
+                      lineHeight: textMetrics.lineHeight,
                       overflowWrap: 'break-word',
                       wordBreak: 'normal',
                     }}
@@ -672,11 +870,11 @@ export const DocumentPaper: React.FC = () => {
                       <div
                         key={b.id}
                         style={{
-                          minHeight: b.isBlank ? '8px' : undefined,
-                          marginBottom: b.isBlank ? 0 : '6px',
+                          minHeight: b.isBlank ? `${textMetrics.blankHeightPx}px` : undefined,
+                          marginBottom: b.isBlank ? 0 : `${textMetrics.blockGapPx}px`,
                         }}
                       >
-                        {b.isBlank ? '\u00A0' : renderFormattedBlock(b.text)}
+                        {b.isBlank ? '\u00A0' : renderFormattedBlock(b.text, textMetrics.subLineGapPx)}
                       </div>
                     ))}
                   </div>
